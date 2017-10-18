@@ -4097,3 +4097,960 @@ abstract public class BaseLogic {
         }
     }
 }
+package jp.co.dnp.wallet.api.service.virtualdebit.logic;
+
+import java.sql.Timestamp;
+import java.util.HashMap;
+import java.util.List;
+import java.util.StringJoiner;
+
+import org.hibernate.HibernateException;
+
+import jp.co.dnp.wallet.api.base.code.BaseMessageCode;
+import jp.co.dnp.wallet.api.base.code.PlaceHolder;
+import jp.co.dnp.wallet.api.base.logic.resparam.BaseApiLogicRes;
+import jp.co.dnp.wallet.api.core.code.EncryptionActionType;
+import jp.co.dnp.wallet.api.core.code.EncryptionResult;
+import jp.co.dnp.wallet.api.core.code.GetServiceAccessTokenSeedIdResult;
+import jp.co.dnp.wallet.api.core.code.LinkLiftFlag;
+import jp.co.dnp.wallet.api.core.code.MessageCode;
+import jp.co.dnp.wallet.api.core.code.PlaceHolderCore;
+import jp.co.dnp.wallet.api.core.code.ProcResult;
+import jp.co.dnp.wallet.api.core.code.TableUpdateKind;
+import jp.co.dnp.wallet.api.core.code.ValidatorResult;
+import jp.co.dnp.wallet.api.core.domain.dao.UserAccountLinkDao;
+import jp.co.dnp.wallet.api.core.domain.dao.UserServiceDao;
+import jp.co.dnp.wallet.api.core.domain.dao.UserServiceLinkDao;
+import jp.co.dnp.wallet.api.core.domain.database.HibernateManager;
+import jp.co.dnp.wallet.api.core.domain.database.IHibernateConnection;
+import jp.co.dnp.wallet.api.core.domain.database.PublicHibernateConnection;
+import jp.co.dnp.wallet.api.core.domain.database.PublicHibernateTransaction;
+import jp.co.dnp.wallet.api.core.domain.entity.UserAccountLinkEntity;
+import jp.co.dnp.wallet.api.core.domain.entity.UserAccountLinkPrimaryKeys;
+import jp.co.dnp.wallet.api.core.domain.entity.UserServiceEntity;
+import jp.co.dnp.wallet.api.core.domain.entity.UserServiceLinkEntity;
+import jp.co.dnp.wallet.api.core.domain.entity.UserServiceLinkPrimaryKeys;
+import jp.co.dnp.wallet.api.core.domain.entity.UserServicePrimaryKeys;
+import jp.co.dnp.wallet.api.core.dto.ApiError;
+import jp.co.dnp.wallet.api.core.dto.WalletUserInfoDto;
+import jp.co.dnp.wallet.api.core.lang.ApiException;
+import jp.co.dnp.wallet.api.core.lang.DataException;
+import jp.co.dnp.wallet.api.core.lang.DnpApiLogicException;
+import jp.co.dnp.wallet.api.core.lang.FatalException;
+import jp.co.dnp.wallet.api.core.lang.UtilityException;
+import jp.co.dnp.wallet.api.core.logic.ILogicRes;
+import jp.co.dnp.wallet.api.core.logic.resparam.xmlentity.ResultXmlEntity;
+import jp.co.dnp.wallet.api.core.utility.DateUtility;
+import jp.co.dnp.wallet.api.core.utility.WalletApiCoreUtility;
+import jp.co.dnp.wallet.api.core.utility.logger.ApplicationLogger;
+import jp.co.dnp.wallet.api.mizuho.core.code.AccountType;
+import jp.co.dnp.wallet.api.mizuho.core.code.ServiceId;
+import jp.co.dnp.wallet.api.mizuho.core.domain.dao.Service31701UserTransmissionDataDao;
+import jp.co.dnp.wallet.api.mizuho.core.domain.dao.Service31801ExternalSystemDao;
+import jp.co.dnp.wallet.api.mizuho.core.domain.dao.Service31801UserDao;
+import jp.co.dnp.wallet.api.mizuho.core.domain.dao.Service31801UserModifyHistDao;
+import jp.co.dnp.wallet.api.mizuho.core.domain.dao.Service31801UserModifyHistDetailDao;
+import jp.co.dnp.wallet.api.mizuho.core.domain.entity.Service31701UserTransmissionDataEntity;
+import jp.co.dnp.wallet.api.mizuho.core.domain.entity.Service31801ExternalSystemEntity;
+import jp.co.dnp.wallet.api.mizuho.core.domain.entity.Service31801UserEntity;
+import jp.co.dnp.wallet.api.mizuho.core.domain.entity.Service31801UserModifyHistDetailEntity;
+import jp.co.dnp.wallet.api.mizuho.core.domain.entity.Service31801UserModifyHistDetailPrimaryKeys;
+import jp.co.dnp.wallet.api.mizuho.core.domain.entity.Service31801UserModifyHistEntity;
+import jp.co.dnp.wallet.api.mizuho.service.core.logic.BaseServiceLogic;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.code.GetIdResult;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.code.VirtualdebitApiConnectConstant;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.code.VirtualdebitApiId;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.code.VirtualdebitIndexIdCode;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.code.VirtualdebitMessageCode;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.code.VirtualdebitPlaceHolder;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.code.VirtualdebitRequestScope;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.utility.VirtualDebitApiUtility;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.reqparam.LinkUseInfoLogicReq;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.resparam.LinkUseInfoLogicRes;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.resparam.xmlentity.LinkUseInfoLogicResXmlEntity;;
+
+/**
+ * サービス登録ロジッククラス<br>
+ */
+public class LinkUseInfoLogic extends BaseServiceLogic {
+
+    /** エラーコード 515 */
+    private static final String ERR_CODE_515 = VirtualdebitApiId.API_ID_31801101
+            .getId() + ProcResult.RESULT_CODE_515.getCode();
+
+    /** エラーコード 701 */
+    private static final String ERR_CODE_701 = VirtualdebitApiId.API_ID_31801101
+            .getId() + ProcResult.RESULT_CODE_701.getCode();
+
+    /** エラーコード 811 */
+    private static final String ERR_CODE_811 = VirtualdebitApiId.API_ID_31801101
+            .getId() + ProcResult.RESULT_CODE_811.getCode();
+
+    /** エラーコード 901 */
+    private static final String ERR_CODE_901 = VirtualdebitApiId.API_ID_31801101
+            .getId() + ProcResult.ERROR.getCode();
+
+    /**
+     * 業務エラー：口座番号不一致
+     */
+    private static final String ERR_CODE_51501 = ERR_CODE_515 + "01";
+
+    /**
+     * 業務エラー：ウォレット会員不存在
+     */
+    private static final String ERR_CODE_70102 = ERR_CODE_701 + "02";
+
+    /**
+     * 業務エラー：退会者エラー
+     */
+    private static final String ERR_CODE_70104 = ERR_CODE_701 + "04";
+    /**
+     * 業務エラー：利用停止エラー
+     */
+    private static final String ERR_CODE_70106 = ERR_CODE_701 + "06";
+
+    /**
+     * データエラー：会員情報存在エラー
+     */
+    private static final String ERR_CODE_90107 = ERR_CODE_901 + "07";
+
+    /**
+     * データエラー：会員引継電文情報取得存在エラー
+     */
+    private static final String ERR_CODE_90108 = ERR_CODE_901 + "08";
+
+    /**
+     * データエラー：暗号化鍵情報取得エラー（口座番号(10桁)）
+     */
+    private static final String ERR_CODE_90109 = ERR_CODE_901 + "09";
+
+    /**
+     * データエラー：暗号化失敗（口座番号(10桁)）
+     */
+    private static final String ERR_CODE_90110 = ERR_CODE_901 + "10";
+
+    /**
+     * データエラー：外部システム情報取得件数
+     */
+    private static final String ERR_CODE_90111 = ERR_CODE_901 + "11";
+
+    /**
+     * データエラー：採番情報取得エラー
+     */
+    private static final String ERR_CODE_90113 = ERR_CODE_901 + "13";
+
+    /**
+     * データエラー：外部サービス会員情報不存在エラー
+     */
+    private static final String ERR_CODE_90114 = ERR_CODE_901 + "14";
+
+    /**
+     * データエラー：変更履歴ID採番情報取得エラー
+     */
+    private static final String ERR_CODE_90115 = ERR_CODE_901 + "15";
+
+    /**
+     * 業務エラー：利用サービス情報（オートデビット口座サービス）存在なし
+     */
+    private static final String ERR_CODE_81101 = ERR_CODE_811 + "01";
+
+    /**
+     * 区切り文字
+     */
+    private static final String COMMA = "、";
+
+    /**
+     * マスク文字列
+     */
+    private static final String MASK = "************";
+
+    /**
+     * {@inheritDoc}
+     */
+    protected final void initProc() {
+        iLogicRes = new LinkUseInfoLogicRes();
+        setEntity(new LinkUseInfoLogicResXmlEntity());
+        setLogger(new ApplicationLogger(this.getClass().getName()));
+    }
+
+    @Override
+    protected final String getApiId() {
+        return VirtualdebitApiId.API_ID_31801101.getId();
+    }
+
+    @Override
+    protected final String getSepId() {
+        return VirtualdebitApiId.API_ID_31801101.getSepId();
+    }
+
+    @Override
+    protected final ILogicRes executeMainLogic() throws ApiException {
+
+        BaseApiLogicRes apiRes = (BaseApiLogicRes) getILogicRes();
+
+        // [内部I/F 2]外部サービスアクティブ判定
+        judgeExternalServiceUse(ServiceId.SERVICE_ID_31801.getId());
+
+        PublicHibernateTransaction tran = null;
+        PublicHibernateConnection connectionPB = null;
+
+        try {
+            // [処理 1]全体スコープのトランザクション開始
+            // 全体スコープのコネクションのトランザクションが開始されてなければ開始する。
+            tran = (PublicHibernateTransaction) PublicHibernateTransaction
+                    .getTransaction();
+            tran.beginTransaction();
+            connectionPB = (PublicHibernateConnection) HibernateManager
+                    .getConnection(HibernateManager.CONNECTION_TYPE_PUBLIC);
+
+            // [DB取得 1]ウォレット会員情報取得（レコードロック）
+            WalletUserInfoDto walletUserInfoDto = getWalletUserInfoDto(
+                    getAccessTokenInfoEntity().getUserId(), ERR_CODE_70102,
+                    connectionPB);
+
+            // [内部I/F 3]会員状態チェック
+            checkUserState(walletUserInfoDto.getUserInfoEntity(),
+                    ERR_CODE_70104, ERR_CODE_70106, ERR_CODE_90107);
+
+            // [DB取得 2]会員-サービス紐付け情報(オートデビット口座)取得
+            checkServiceInfoAccount(connectionPB);
+
+            // [DB取得 3]会員引継電文情報取得
+            Service31701UserTransmissionDataEntity service31701UserTransmissionDataEntity = getUserTransmissionData(
+                    connectionPB);
+
+            // [内部I/F 4]暗号化処理
+            LinkUseInfoLogicReq req = (LinkUseInfoLogicReq) getInparam();
+            String encAccountNumber = encryptStr(req.getAccountNo(),
+                    ERR_CODE_90109, ERR_CODE_90110,
+                    VirtualdebitPlaceHolder.PH_ACCOUNT);
+
+            // [処理 2]支店コード/口座番号/預金種目チェック
+            checkUserTransmissionData(req.getBranchNo(), encAccountNumber,
+                    req.getAccountType(),
+                    service31701UserTransmissionDataEntity);
+
+            // [DB取得 5]外部システム情報取得
+            HashMap<String, String> serviceExternalSystemMap = getServiceExternalSystem(
+                    connectionPB);
+
+            // [内部I/F 6]口座番号のマスク処理
+            String maskAccountNumber = WalletApiCoreUtility.maskString(
+                    req.getAccountNo(),
+                    serviceExternalSystemMap
+                            .get(VirtualdebitApiConnectConstant.ACCOUNT_NUMBER_MASK_BIT
+                                    .getConstant()));
+            // [内部I/F 7]申込書イメージ番号のマスク処理
+            String maskImageNo = WalletApiCoreUtility.maskString(
+                    req.getImageNo(),
+                    serviceExternalSystemMap
+                            .get(VirtualdebitApiConnectConstant.IMAGE_NUMBER_MASK_BIT
+                                    .getConstant()));
+
+            // [処理 3]外部サービス会員情報（表示用）文字列の形成
+            String displayServiceStr = getDisplayServiceStr(req,
+                    maskAccountNumber, maskImageNo);
+
+            // [DB取得 4]会員-サービス紐付け情報(オートデビットカード)取得（レコードロック）
+            UserServiceLinkEntity userServiceLinkEntity = getServiceInfoVirtualDebit(
+                    connectionPB);
+
+            String externalServiceUserId = "";
+            String existDisplayServiceUserId = " ";// 半角スペース
+
+            // [DB取得 4]の結果
+            if (userServiceLinkEntity == null) {
+                // [内部I/F 5]サービスアクセストークン生成
+                externalServiceUserId = getServiceAccessToken(
+                        ServiceId.SERVICE_ID_31801.getId());
+                // [DB出力 1]会員-サービス紐付け情報（オートデビットカード）登録
+                insertUserServiceLink(connectionPB);
+
+                // [DB出力 2]外部サービス会員情報（オートデビットカード）登録
+                insertUserService(connectionPB, externalServiceUserId,
+                        displayServiceStr);
+
+            } else {
+                // [DB出力 3]会員-サービス紐付け情報（オートデビットカード）更新
+                updateUserServiceLink(connectionPB, userServiceLinkEntity);
+
+                // [DB取得 6]外部サービス会員情報（オートデビットカード）取得
+                UserServiceEntity userServiceEntity = getUserService(
+                        connectionPB);
+
+                externalServiceUserId = userServiceEntity.getPrimaryKeys()
+                        .getExternalServiceUserId();
+
+                existDisplayServiceUserId = userServiceEntity
+                        .getDisplayServiceUserId();
+
+                // [DB出力 4]外部サービス会員情報（オートデビットカード）更新
+                updateUserService(connectionPB, userServiceEntity,
+                        displayServiceStr);
+
+            }
+
+            // [DB出力 5]会員－口座紐付け情報（オートデビットカード） 登録
+            insertUserAccountLink(connectionPB, req, encAccountNumber);
+
+            // [DB出力 6]サービス別会員情報（オートデビットカード）登録
+            insertService31801User(connectionPB, req, externalServiceUserId,
+                    encAccountNumber);
+
+            // [処理 4]全体スコープをコミット
+            tran.commit();
+            tran = null;
+
+            // 変更履歴、変更履歴詳細登録
+            insertModify(externalServiceUserId, existDisplayServiceUserId,
+                    displayServiceStr);
+
+        } finally {
+            // ロールバック
+            if (tran != null) {
+                tran.rollback();
+            }
+        }
+
+        // 取得した内容をまとめて戻す
+        // 返却値を設定
+        LinkUseInfoLogicResXmlEntity resEntity = createResponceXmlEntity();
+        apiRes.setEntity(resEntity);
+
+        return apiRes;
+    }
+
+    @Override
+    protected final String getRequestScope() {
+        return VirtualdebitRequestScope.DebitFunction.getCode();
+    }
+
+    /**
+     * 会員-サービス紐付け情報（オートデビット口座）取得
+     *
+     * @param connection コネクション
+     * @throws ApiException API例外
+     */
+    private void checkServiceInfoAccount(final IHibernateConnection connection)
+            throws ApiException {
+        // 会員-サービス紐付け情報（オートデビットカード）取得
+        UserServiceLinkDao userServiceLinkDao = new UserServiceLinkDao(
+                connection);
+        UserServiceLinkEntity userServiceLinkEntity = userServiceLinkDao
+                .getLinkUserServiceInfo(getAccessTokenInfoEntity().getUserId(),
+                        ServiceId.SERVICE_ID_31701.getId(),
+                        LinkLiftFlag.LINK.getCode());
+
+        // 会員-サービス紐付け情報（オートデビット口座）取得件数が0件の場合
+        if (userServiceLinkEntity == null) {
+            throw new DnpApiLogicException(ProcResult.RESULT_CODE_701.getCode(),
+                    new ApiError(ERR_CODE_81101,
+                            MessageCode.E_00000_001_009.getCode(),
+                            new Object[] { PlaceHolderCore.PH_USER_ID,
+                                    ServiceId.SERVICE_ID_31701.getId() },
+                            ValidatorResult.TYPE_ERROR));
+        }
+    }
+
+    /**
+     * 会員引継電文情報取得
+     *
+     * @param connection コネクション
+     * @return Service31701UserTransmissionDataEntity
+     * @throws ApiException API例外
+     */
+    private Service31701UserTransmissionDataEntity getUserTransmissionData(
+            final IHibernateConnection connection) throws ApiException {
+
+        // 会員引継電文情報取得
+        Service31701UserTransmissionDataDao dao = new Service31701UserTransmissionDataDao(
+                connection);
+        List<Service31701UserTransmissionDataEntity> list = dao
+                .getUserTransmissionDataByUserId(
+                        getAccessTokenInfoEntity().getUserId(),
+                        ServiceId.SERVICE_ID_31701.getId());
+
+        // 会員引継電文情報取得件数が1件以外の場合
+        if (list.size() != 1) {
+            // データエラー
+            throw new DataException(new ApiError(ERR_CODE_90108,
+                    BaseMessageCode.E_10000_000_016.getCode(), new Object[] {
+                            VirtualdebitPlaceHolder.USER_TRANSMISSION_DATA }));
+
+        }
+        return list.get(0);
+    }
+
+    /**
+     * 外部システム情報の取得
+     *
+     * @param connection コネクション
+     * @return 外部システム情報
+     * @throws DataException データエラー
+     */
+    private HashMap<String, String> getServiceExternalSystem(
+            final IHibernateConnection connection) throws DataException {
+
+        String[] params = new String[] {
+                VirtualdebitApiConnectConstant.ACCOUNT_NUMBER_MASK_BIT
+                        .getConstant(),
+                VirtualdebitApiConnectConstant.IMAGE_NUMBER_MASK_BIT
+                        .getConstant() };
+
+        Service31801ExternalSystemDao dao = new Service31801ExternalSystemDao(
+                connection);
+        List<Service31801ExternalSystemEntity> list = dao.findParameter(params);
+
+        if ((list == null) || (list.size() != params.length)) {
+            // データエラー
+            throw new DataException(new ApiError(ERR_CODE_90111,
+                    MessageCode.E_00000_001_008.getCode()));
+        }
+
+        HashMap<String, String> map = new HashMap<String, String>();
+        // データ取得出来た場合はDBの値を設定する
+        for (Service31801ExternalSystemEntity entity : list) {
+            map.put(entity.getParameter(), entity.getSettingInfo());
+        }
+
+        return map;
+    }
+
+    /**
+     * 会員-サービス紐付け情報(オートデビットカード)取得（レコードロック）
+     *
+     * @param connection コネクション
+     * @return UserServiceLinkEntityエンティティ
+     * @throws ApiException API例外
+     */
+    private UserServiceLinkEntity getServiceInfoVirtualDebit(
+            final IHibernateConnection connection) throws ApiException {
+        // 会員-サービス紐付け情報（オートデビットカード）取得
+        UserServiceLinkDao userServiceLinkDao = new UserServiceLinkDao(
+                connection);
+        UserServiceLinkEntity userServiceLinkEntity = userServiceLinkDao
+                .getLinkUserServiceInfoAndLock(
+                        getAccessTokenInfoEntity().getUserId(),
+                        ServiceId.SERVICE_ID_31801.getId());
+
+        return userServiceLinkEntity;
+    }
+
+    /**
+     * サービスアクセストークンの生成
+     *
+     * @param serviceId サービスID
+     * @return サービスアクセストークン
+     * @throws DataException 採番情報取得エラー
+     */
+    private String getServiceAccessToken(final String serviceId)
+            throws DataException {
+
+        String seedId;
+        try {
+            seedId = WalletApiCoreUtility
+                    .getServiceAccessTokenSeedId(serviceId);
+
+        } catch (UtilityException e) {
+
+            if (e.getUtilResponseCode() == GetServiceAccessTokenSeedIdResult.NUMBERING_ERROR
+                    .getCode()) {
+                // 採番情報取得エラー
+                throw new DataException(
+                        new ApiError(ERR_CODE_90113,
+                                MessageCode.E_00000_003_003.getCode(),
+                                new Object[] {
+                                        PlaceHolder.PH_SERVICE_ACCESS_TOKEN }),
+                        e);
+
+            } else {
+                throw new FatalException(e);
+            }
+        }
+
+        // 採番ID
+        return seedId;
+    }
+
+    /**
+     * 会員-サービス紐付け情報（オートデビットカード） 登録
+     *
+     * @param connection コネクション
+     */
+    private void insertUserServiceLink(final IHibernateConnection connection) {
+
+        Timestamp nowDate = DateUtility.getCurrentTime();
+
+        UserServiceLinkDao dao = new UserServiceLinkDao(connection);
+        UserServiceLinkEntity entity = new UserServiceLinkEntity();
+
+        UserServiceLinkPrimaryKeys primaryKeys = new UserServiceLinkPrimaryKeys();
+        primaryKeys.setUserId(getAccessTokenInfoEntity().getUserId());
+        primaryKeys.setExternalServiceId(ServiceId.SERVICE_ID_31801.getId());
+        entity.setPrimaryKeys(primaryKeys);
+        entity.setLinkLiftFlag(LinkLiftFlag.LINK.getCode());
+
+        entity.setRegisterDate(nowDate);
+        entity.setRegisterId(getAccessTokenInfoEntity().getUserId());
+        entity.setRegisterKind(TableUpdateKind.PERSON.getCode());
+
+        entity.setModifyDate(nowDate);
+        entity.setModifyId(getAccessTokenInfoEntity().getUserId());
+        entity.setModifyKind(TableUpdateKind.PERSON.getCode());
+
+        dao.register(entity);
+    }
+
+    /**
+     * 会員-サービス紐付け登録テーブルの更新
+     *
+     * @param connection コネクション
+     * @param userServiceLinkEntity UserServiceLinkEntity
+     */
+    private void updateUserServiceLink(final IHibernateConnection connection,
+            final UserServiceLinkEntity entity) {
+
+        Timestamp nowDate = DateUtility.getCurrentTime();
+
+        entity.setLinkLiftFlag(LinkLiftFlag.LINK.getCode());
+        entity.setModifyDate(nowDate);
+        entity.setModifyId(getAccessTokenInfoEntity().getUserId());
+        entity.setModifyKind(TableUpdateKind.PERSON.getCode());
+
+        new UserServiceLinkDao(connection).update(entity);
+    }
+
+    /**
+     * 外部サービス会員情報（オートデビットカード）取得
+     *
+     * @param connection コネクション
+     * @return userServiceEntity UserServiceEntity
+     * @throws ApiException API例外
+     */
+    private UserServiceEntity getUserService(
+            final IHibernateConnection connection) throws ApiException {
+        // 会員-サービス紐付け情報（オートデビットカード）取得
+        UserServiceDao userServiceDao = new UserServiceDao(connection);
+        List<UserServiceEntity> list = userServiceDao.getUserServiceByUserId(
+                getAccessTokenInfoEntity().getUserId(),
+                ServiceId.SERVICE_ID_31801.getId());
+
+        if (list.size() != 1) {
+            // データエラー
+            throw new DataException(new ApiError(ERR_CODE_90114,
+                    BaseMessageCode.E_10000_000_016.getCode(),
+                    new Object[] { PlaceHolderCore.PH_USER_SERVICE }));
+        }
+
+        return list.get(0); // 先頭1件を返却
+    }
+
+    /**
+     * 外部サービス会員情報（オートデビットカード） 登録
+     *
+     * @param connection コネクション
+     * @param serviceAccessToken サービスアクセストークン
+     * @param displayServiceUserId 外部サービス会員情報(表示用)
+     */
+    private void insertUserService(final IHibernateConnection connection,
+            final String serviceAccessToken,
+            final String displayServiceUserId) {
+
+        UserServiceDao dao = new UserServiceDao(connection);
+        UserServiceEntity entity = new UserServiceEntity();
+
+        UserServicePrimaryKeys primaryKeys = new UserServicePrimaryKeys();
+
+        primaryKeys.setUserId(getAccessTokenInfoEntity().getUserId());
+        primaryKeys.setExternalServiceId(ServiceId.SERVICE_ID_31801.getId());
+        primaryKeys.setExternalServiceUserId(serviceAccessToken);
+
+        entity.setPrimaryKeys(primaryKeys);
+        entity.setDisplayServiceUserId(displayServiceUserId);
+
+        dao.register(entity);
+    }
+
+    /**
+     * 外部サービス会員情（オートデビットカード）更新
+     *
+     * @param connection コネクション
+     * @param entity UserServiceEntity
+     * @param displayServiceUserId 外部サービス会員情報(表示用)
+     */
+    private void updateUserService(final IHibernateConnection connection,
+            final UserServiceEntity entity, final String displayServiceUserId) {
+
+        entity.setDisplayServiceUserId(displayServiceUserId);
+
+        new UserServiceDao(connection).update(entity);
+    }
+
+    /**
+     * 会員－口座紐付け情報（オートデビットカード） 登録
+     *
+     * @param connection コネクション
+     * @param req リクエストパラメータクラス(サービス登録)
+     * @param encAccountNumber 口座番号（暗号化文字列）
+     */
+    private void insertUserAccountLink(final IHibernateConnection connection,
+            final LinkUseInfoLogicReq req, final String encAccountNumber) {
+
+        Timestamp nowDate = DateUtility.getCurrentTime();
+
+        UserAccountLinkDao dao = new UserAccountLinkDao(connection);
+        UserAccountLinkEntity entity = new UserAccountLinkEntity();
+
+        UserAccountLinkPrimaryKeys primaryKeys = new UserAccountLinkPrimaryKeys();
+
+        primaryKeys.setUserId(getAccessTokenInfoEntity().getUserId());
+        primaryKeys.setExternalServiceId(ServiceId.SERVICE_ID_31801.getId());
+
+        entity.setUserAccountLinkPrimaryKeys(primaryKeys);
+        entity.setBranchCode(req.getBranchNo());
+        entity.setAccountNumber(encAccountNumber);
+        entity.setAccountType(Integer.valueOf(req.getAccountType()));
+
+        entity.setRegisterDate(nowDate);
+        entity.setRegisterId(getAccessTokenInfoEntity().getUserId());
+        entity.setRegisterKind(TableUpdateKind.PERSON.getCode());
+
+        entity.setModifyDate(nowDate);
+        entity.setModifyId(getAccessTokenInfoEntity().getUserId());
+        entity.setModifyKind(TableUpdateKind.PERSON.getCode());
+
+        dao.register(entity);
+    }
+
+    /**
+     * サービス別会員情報（オートデビットカード） 登録
+     *
+     * @param connection コネクション
+     * @param req リクエストパラメータクラス(サービス登録)
+     * @param externalServiceUserId 外部サービス会員情報ID
+     * @param encAccountNumber 口座番号（暗号化文字列）
+     */
+    private void insertService31801User(final IHibernateConnection connection,
+            final LinkUseInfoLogicReq req, final String externalServiceUserId,
+            final String encAccountNumber) {
+
+        Timestamp nowDate = DateUtility.getCurrentTime();
+
+        Service31801UserDao dao = new Service31801UserDao(connection);
+        Service31801UserEntity entity = new Service31801UserEntity();
+
+        entity.setExternalServiceUserId(externalServiceUserId);
+        entity.setConfDate(nowDate);
+        entity.setImageNo(req.getImageNo());
+        entity.setBranchName(req.getBranchName());
+        entity.setBranchCode(req.getBranchNo());
+        entity.setAccountNumber(encAccountNumber);
+        entity.setCardNo(req.getCardNo());
+        entity.setDepositLinesKind(Integer.valueOf(req.getAccountType()));
+        entity.setYukokigenYm(req.getExpireDate());
+
+        entity.setRegisterDate(nowDate);
+        entity.setRegisterId(getAccessTokenInfoEntity().getUserId());
+        entity.setRegisterKind(TableUpdateKind.PERSON.getCode());
+
+        entity.setModifyDate(nowDate);
+        entity.setModifyId(getAccessTokenInfoEntity().getUserId());
+        entity.setModifyKind(TableUpdateKind.PERSON.getCode());
+
+        dao.register(entity);
+    }
+
+    /**
+     * 変更履歴、変更履歴詳細登録
+     *
+     * @param externalServiceUserId 外部サービス会員情報ID
+     * @param existDisplayServiceUserId [DB取得 6]で取得した外部サービス会員情報ID(表示用)
+     * @param displayServiceStr [処理 3]で取得した外部サービス会員情報ID(表示用)
+     * @throws DataException データ例外
+     */
+    private void insertModify(String externalServiceUserId,
+            String existDisplayServiceUserId, String displayServiceStr)
+            throws DataException {
+
+        // [内部I/F 9]変更履歴ID採番
+        String userInfoHistoryId = getUserInfoHistory();
+
+        // APIスコープを利用する
+        IHibernateConnection connectionPR = null;
+        boolean isCommit = false;
+        try {
+
+            // DBのセッション取得
+            connectionPR = HibernateManager
+                    .getConnection(HibernateManager.CONNECTION_TYPE_PRIVATE);
+
+            connectionPR.beginTransaction();
+            // サービス別会員情報変更履歴、サービス別会員情報変更履歴詳細テーブルの登録
+
+            // [DB出力 7]サービス別会員情報変更履歴 登録
+            insertService31801UserModifyHist(connectionPR, userInfoHistoryId,
+                    externalServiceUserId);
+            // [DB出力 8]サービス別会員情報変更履歴詳細 登録
+            insertService31801UserModifyHistDetail(connectionPR,
+                    userInfoHistoryId, existDisplayServiceUserId,
+                    displayServiceStr);
+
+            connectionPR.commit();
+            isCommit = true;
+
+        } finally {
+
+            // コネクションクローズ
+            if (connectionPR != null) {
+                if (!isCommit) {
+                    try {
+                        connectionPR.rollback();
+                    } catch (HibernateException he) {
+                        // Nothing to do...
+                    }
+                }
+                try {
+                    connectionPR.close();
+                } catch (HibernateException he) {
+                    // Nothing to do...
+                }
+            }
+        }
+    }
+
+    /**
+     * 変更履歴ID採番を取得
+     *
+     * @throws DataException データエラー例外
+     */
+    private String getUserInfoHistory() throws DataException {
+
+        try {
+            return VirtualDebitApiUtility
+                    .getId(VirtualdebitIndexIdCode.HISTORY_ID.getCode());
+
+        } catch (UtilityException e) {
+            // ID採番情報取得エラー
+            if (e.getUtilResponseCode() == GetIdResult.SELECT_ERROR.getCode()) {
+                throw new DataException(
+                        new ApiError(ERR_CODE_90115,
+                                MessageCode.E_00000_003_003.getCode(),
+                                new Object[] {
+                                        VirtualdebitPlaceHolder.MODIFY_HIST_ID_INFO }),
+                        e);
+
+            } else { // システムエラー
+                throw new FatalException(e);
+            }
+        }
+    }
+
+    /**
+     * サービス別会員情報変更履歴の登録
+     *
+     * @param connection コネクション
+     * @param userInfoHistoryId [内部IF 9]で取得したサービス別会員情報変更ID
+     * @param externalServiceUserId 外部サービス会員情報ID
+     */
+    private void insertService31801UserModifyHist(
+            final IHibernateConnection connection,
+            final String userInfoHistoryId,
+            final String externalServiceUserId) {
+
+        Timestamp nowDate = DateUtility.getCurrentTime();
+
+        Service31801UserModifyHistDao service31801UserModifyHistDao = new Service31801UserModifyHistDao(
+                connection);
+        Service31801UserModifyHistEntity entity = new Service31801UserModifyHistEntity();
+
+        entity.setUserInfoHistoryId(userInfoHistoryId);
+        entity.setServiceUserId(externalServiceUserId);
+        entity.setUpdateDate(nowDate);
+        entity.setUpdateUserId(getAccessTokenInfoEntity().getUserId());
+        entity.setUpdateKind(TableUpdateKind.PERSON.getCode());
+
+        entity.setRegisterDate(nowDate);
+        entity.setRegisterId(getAccessTokenInfoEntity().getUserId());
+        entity.setRegisterKind(TableUpdateKind.PERSON.getCode());
+
+        entity.setModifyDate(nowDate);
+        entity.setModifyId(getAccessTokenInfoEntity().getUserId());
+        entity.setModifyKind(TableUpdateKind.PERSON.getCode());
+
+        service31801UserModifyHistDao.register(entity);
+    }
+
+    /**
+     * サービス別会員情報変更履歴詳細登録（更新履歴）の登録
+     *
+     * @param connection コネクション
+     * @param userInfoHistoryId サービス別会員情報変更履歴ID
+     * @param externalServiceUserId [DB取得 6]で取得した外部サービス会員情報ID(表示用)、または、null
+     * @param displayServiceStr [処理 3]で取得した外部サービス会員情報(表示用)
+     */
+    private void insertService31801UserModifyHistDetail(
+            final IHibernateConnection connection,
+            final String userInfoHistoryId, final String externalServiceUserId,
+            final String displayServiceStr) {
+
+        Timestamp nowDate = DateUtility.getCurrentTime();
+
+        Service31801UserModifyHistDetailDao service31801UserModifyHistDetailDao = new Service31801UserModifyHistDetailDao(
+                connection);
+        Service31801UserModifyHistDetailEntity entity = new Service31801UserModifyHistDetailEntity();
+        Service31801UserModifyHistDetailPrimaryKeys service31801UserModifyHistDetailPrimaryKeys = new Service31801UserModifyHistDetailPrimaryKeys();
+        service31801UserModifyHistDetailPrimaryKeys
+                .setUserInfoHistoryId(userInfoHistoryId);
+        service31801UserModifyHistDetailPrimaryKeys
+                .setUserInfoHistoryDetailId("1");
+
+        entity.setPrimaryKeys(service31801UserModifyHistDetailPrimaryKeys);
+        entity.setContentId("001");
+        entity.setBeforeContent(externalServiceUserId);
+        entity.setAfterContent(displayServiceStr);
+
+        entity.setRegisterDate(nowDate);
+        entity.setRegisterId(getAccessTokenInfoEntity().getUserId());
+        entity.setRegisterKind(TableUpdateKind.PERSON.getCode());
+
+        entity.setModifyDate(nowDate);
+        entity.setModifyId(getAccessTokenInfoEntity().getUserId());
+        entity.setModifyKind(TableUpdateKind.PERSON.getCode());
+
+        service31801UserModifyHistDetailDao.register(entity);
+    }
+
+    /**
+     * レスポンス用XML作成
+     *
+     * @return LinkUseInfoLogicResXmlEntity
+     */
+    private LinkUseInfoLogicResXmlEntity createResponceXmlEntity() {
+
+        // レスポンス用のXMLEntityを作成
+        ResultXmlEntity resultXmlEntity = new ResultXmlEntity();
+        resultXmlEntity.setCode(ProcResult.SUCCESS.getCode());
+
+        LinkUseInfoLogicResXmlEntity releaseUseInfoLogicResXmlEntity = new LinkUseInfoLogicResXmlEntity();
+        // レスポンス共通情報の設定
+        releaseUseInfoLogicResXmlEntity.setResultXmlEntity(resultXmlEntity);
+
+        return releaseUseInfoLogicResXmlEntity;
+    }
+
+    /**
+     * 暗号化処理
+     *
+     * @param str 平文文字列
+     * @param errCodeKeyError 暗号化鍵情報取得エラー
+     * @param errCodeFatal 暗号化失敗
+     * @return 暗号化文字列
+     * @throws DataException データエラー
+     */
+    private String encryptStr(final String str, final String errCodeKeyError,
+            final String errCodeFatal, final String placeHolder)
+            throws DataException {
+        String encStr = null;
+
+        try {
+            encStr = WalletApiCoreUtility.encryption(str,
+                    EncryptionActionType.ENCRYPTION);
+        } catch (UtilityException e) {
+            // エラー内容判定
+            if (e.getUtilResponseCode() == EncryptionResult.KEY_ERROR
+                    .getCode()) {
+                throw new DataException(
+                        new ApiError(
+                                VirtualdebitApiId.API_ID_31801101.getId()
+                                        + errCodeKeyError,
+                                MessageCode.E_00000_003_003.getCode(),
+                                new Object[] { PlaceHolder.PH_ENC_KEY_INFO }),
+                        e.getCause());
+
+            } else if (e.getUtilResponseCode() == EncryptionResult.FATAL
+                    .getCode()) {
+                throw new DataException(new ApiError(
+                        VirtualdebitApiId.API_ID_31801101.getId()
+                                + errCodeFatal,
+                        MessageCode.E_00000_005_001.getCode(),
+                        new Object[] { placeHolder }), e.getCause());
+            } else {
+                throw new FatalException(e);
+
+            }
+        }
+        return encStr;
+    }
+
+    /**
+     * 支店コード/口座番号/預金種目チェック
+     *
+     * @param branchNo 支店コード
+     * @param encAccountNumber 暗号化した口座番号
+     * @param accountType 預金種目区分
+     * @param entity Service31701UserTransmissionDataEntity
+     * @throws DnpApiLogicException 業務エラー例外
+     */
+    private void checkUserTransmissionData(final String branchNo,
+            final String encAccountNumber, final String accountType,
+            final Service31701UserTransmissionDataEntity entity)
+            throws DnpApiLogicException {
+
+        boolean matchFlg = true;
+        if (!branchNo.equals(entity.getBranchCode())) {
+            matchFlg = false;
+        }
+        if (matchFlg && !encAccountNumber.equals(entity.getAccountNumber())) {
+            matchFlg = false;
+        }
+        if (matchFlg && !accountType
+                .equals(String.valueOf(entity.getAccountType()))) {
+            matchFlg = false;
+        }
+
+        if (!matchFlg) {
+            throw new DnpApiLogicException(ProcResult.RESULT_CODE_515.getCode(),
+                    new ApiError(ERR_CODE_51501,
+                            VirtualdebitMessageCode.E_31801_101_001.getCode()));
+        }
+
+    }
+
+    /**
+     * [処理 3]外部サービス会員情報（表示用）文字列の形成
+     *
+     * @param req リクエストパラメータクラス(サービス登録)
+     * @param maskAccountNumber 口座番号（マスク）
+     * @param maskImageNo 申込書イメージ番号（マスク）
+     * @return 外部サービス会員情報（表示用）文字列
+     */
+    private String getDisplayServiceStr(LinkUseInfoLogicReq req,
+            String maskAccountNumber, String maskImageNo) {
+
+        StringJoiner list = new StringJoiner(COMMA);
+
+        // 設定日時
+        String dayStr = DateUtility.getFormattedCurrentTime();
+        list.add(dayStr);
+
+        // 支店名・支店No.
+        String branchStr = req.getBranchName() + "（" + req.getBranchNo() + "）";
+        list.add(branchStr);
+
+        // 預金種別
+        String accountTypeStr = AccountType.fromCode(req.getAccountType())
+                .getName();
+        list.add(accountTypeStr);
+
+        // 口座番号
+        list.add(maskAccountNumber);
+
+        // カード番号
+        list.add(MASK + req.getCardNo());
+
+        // 申込書イメージ番号
+        list.add(maskImageNo);
+
+        return list.toString();
+    }
+}
