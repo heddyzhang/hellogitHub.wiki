@@ -776,3 +776,581 @@ public abstract class BaseServiceLogic extends BaseApiLogic {
     }
 }
 </pre>
+<pre>
+package jp.co.dnp.wallet.api.service.virtualdebit.logic.reqparam;
+
+import java.util.HashMap;
+import java.util.List;
+
+import javax.servlet.http.HttpServletRequest;
+
+import jp.co.dnp.wallet.api.core.code.ProcResult;
+import jp.co.dnp.wallet.api.core.code.ValidatorResult;
+import jp.co.dnp.wallet.api.core.dto.ApiError;
+import jp.co.dnp.wallet.api.core.lang.ApiException;
+import jp.co.dnp.wallet.api.mizuho.service.core.reqparam.BaseServiceLogicReq;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.code.VirtualdebitApiId;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.code.VirtualdebitRequestParameterId;
+import jp.co.dnp.wallet.api.mizuho.service.virtualdebit.core.utility.VirutalDebitValidator;
+import jp.co.dnp.wallet.api.reqparam.IApiReq;
+
+/**
+ * リクエストパラメータクラス
+ */
+public class LinkUseInfoLogicReq extends BaseServiceLogicReq
+        implements IApiReq {
+
+    /** 銀行コード */
+    private String bankNo;
+
+    /** 支店コード */
+    private String branchNo;
+
+    /** 支店名 */
+    private String branchName;
+
+    /** 預金種目区分 */
+    private String accountType;
+
+    /** 口座番号(10桁) */
+    private String accountNo;
+
+    /** カード番号(下4桁) */
+    private String cardNo;
+
+    /** 有効期限 */
+    private String expireDate;
+
+    /** 申込書イメージ番号 */
+    private String imageNo;
+
+    /** エラーコード 401 */
+    private static final String ERR_CODE_401 = VirtualdebitApiId.API_ID_31801101
+            .getId() + ProcResult.RESULT_CODE_401.getCode();
+
+    /**
+     * （サービス登録）パラメータ不正：銀行コード必須エラー
+     */
+    private static final String ERR_CODE_40116 = ERR_CODE_401 + "16";
+    /**
+     * （サービス登録）パラメータ不正：銀行コード桁数エラー
+     */
+    private static final String ERR_CODE_40117 = ERR_CODE_401 + "17";
+    /**
+     * （サービス登録）パラメータ不正：銀行コード種別エラー
+     */
+    private static final String ERR_CODE_40118 = ERR_CODE_401 + "18";
+
+    /**
+     * （サービス登録）パラメータ不正：支店コード必須エラー
+     */
+    private static final String ERR_CODE_40119 = ERR_CODE_401 + "19";
+    /**
+     * （サービス登録）パラメータ不正：支店コード桁数エラー
+     */
+    private static final String ERR_CODE_40120 = ERR_CODE_401 + "20";
+    /**
+     * （サービス登録）パラメータ不正：支店コード種別エラー
+     */
+    private static final String ERR_CODE_40121 = ERR_CODE_401 + "21";
+    /**
+     * （サービス登録）パラメータ不正：支店名必須エラー
+     */
+    private static final String ERR_CODE_40122 = ERR_CODE_401 + "22";
+    /**
+     * （サービス登録）パラメータ不正：支店名桁数エラー
+     */
+    private static final String ERR_CODE_40123 = ERR_CODE_401 + "23";
+    /**
+     * （サービス登録）パラメータ不正：預金種目区分必須エラー
+     */
+    private static final String ERR_CODE_40124 = ERR_CODE_401 + "24";
+    /**
+     * （サービス登録）パラメータ不正：預金種目区分桁数エラー
+     */
+    private static final String ERR_CODE_40125 = ERR_CODE_401 + "25";
+    /**
+     * （サービス登録）パラメータ不正：預金種目区分種別エラー
+     */
+    private static final String ERR_CODE_40126 = ERR_CODE_401 + "26";
+    /**
+     * （サービス登録）パラメータ不正：口座番号(10桁)必須エラー
+     */
+    private static final String ERR_CODE_40127 = ERR_CODE_401 + "27";
+    /**
+     * （サービス登録）パラメータ不正：口座番号(10桁)桁数エラー
+     */
+    private static final String ERR_CODE_40128 = ERR_CODE_401 + "28";
+    /**
+     * （サービス登録）パラメータ不正：口座番号(10桁)種別エラー
+     */
+    private static final String ERR_CODE_40129 = ERR_CODE_401 + "29";
+    /**
+     * （サービス登録）パラメータ不正：カード番号(下4桁)必須エラー
+     */
+    private static final String ERR_CODE_40130 = ERR_CODE_401 + "30";
+    /**
+     * （サービス登録）パラメータ不正：カード番号(下4桁)桁数エラー
+     */
+    private static final String ERR_CODE_40131 = ERR_CODE_401 + "31";
+    /**
+     * （サービス登録）パラメータ不正：カード番号(下4桁)種別エラー
+     */
+    private static final String ERR_CODE_40132 = ERR_CODE_401 + "32";
+    /**
+     * （サービス登録）パラメータ不正：有効期限必須エラー
+     */
+    private static final String ERR_CODE_40133 = ERR_CODE_401 + "33";
+    /**
+     * （サービス登録）パラメータ不正：有効期限桁数エラー
+     */
+    private static final String ERR_CODE_40134 = ERR_CODE_401 + "34";
+    /**
+     * （サービス登録）パラメータ不正：有効期限種別エラー
+     */
+    private static final String ERR_CODE_40135 = ERR_CODE_401 + "35";
+    /**
+     * （サービス登録）パラメータ不正：有効期限書式エラー
+     */
+    private static final String ERR_CODE_40136 = ERR_CODE_401 + "36";
+    /**
+     * （サービス登録）パラメータ不正：申込書イメージ番号必須エラー
+     */
+    private static final String ERR_CODE_40137 = ERR_CODE_401 + "37";
+    /**
+     * （サービス登録）パラメータ不正：申込書イメージ番号桁数エラー
+     */
+    private static final String ERR_CODE_40138 = ERR_CODE_401 + "38";
+    /**
+     * （サービス登録）パラメータ不正：申込書イメージ番号種別エラー
+     */
+    private static final String ERR_CODE_40139 = ERR_CODE_401 + "39";
+
+    @Override
+    public final void parseExtensionReqParamService() throws ApiException {
+
+        HttpServletRequest request = getRequest();
+        setBankNo(request
+                .getParameter(VirtualdebitRequestParameterId.BANK_NO.getId()));
+        setBranchNo(request.getParameter(
+                VirtualdebitRequestParameterId.BRANCH_NO.getId()));
+        setBranchName(request.getParameter(
+                VirtualdebitRequestParameterId.BRANCH_NAME.getId()));
+        setAccountType(request.getParameter(
+                VirtualdebitRequestParameterId.ACCOUNT_TYPE.getId()));
+        setAccountNo(request.getParameter(
+                VirtualdebitRequestParameterId.ACCOUNT_NO.getId()));
+        setCardNo(request
+                .getParameter(VirtualdebitRequestParameterId.CARD_NO.getId()));
+        setExpireDate(request.getParameter(
+                VirtualdebitRequestParameterId.EXPIRE_DATE.getId()));
+        setImageNo(request
+                .getParameter(VirtualdebitRequestParameterId.IMAGE_NO.getId()));
+
+    }
+
+    @Override
+    public final List<ApiException> validateInputParam() throws ApiException {
+        // 画面入力パラメータなし
+        return null;
+    }
+
+    @Override
+    public final String getExtensionItem(final int itemId) {
+        // 拡張用の項目は存在しないので何もしない
+        return null;
+    }
+
+    @Override
+    public final void setExtensionItem(final int itemId, final String item) {
+        // 拡張用の項目は存在しないので何もしない
+    }
+
+    @Override
+    public final String getApiId() {
+        return VirtualdebitApiId.API_ID_31801101.getId();
+    }
+
+    /** エラーコードマップ：銀行コード */
+    private static final HashMap<ValidatorResult, String> ERR_MAP_BANK_NO = new HashMap<ValidatorResult, String>();
+    static {
+        /** 必須エラー */
+        ERR_MAP_BANK_NO.put(ValidatorResult.REQUISITE_ERROR, ERR_CODE_40116);
+        /** 桁数エラー */
+        ERR_MAP_BANK_NO.put(ValidatorResult.LENGTH_ERROR, ERR_CODE_40117);
+        /** 種別エラー */
+        ERR_MAP_BANK_NO.put(ValidatorResult.TYPE_ERROR, ERR_CODE_40118);
+    }
+
+    /** エラーコードマップ：支店コード */
+    private static final HashMap<ValidatorResult, String> ERR_MAP_BRANCH_NO = new HashMap<ValidatorResult, String>();
+    static {
+        /** 必須エラー */
+        ERR_MAP_BRANCH_NO.put(ValidatorResult.REQUISITE_ERROR, ERR_CODE_40119);
+        /** 桁数エラー */
+        ERR_MAP_BRANCH_NO.put(ValidatorResult.LENGTH_ERROR, ERR_CODE_40120);
+        /** 種別エラー */
+        ERR_MAP_BRANCH_NO.put(ValidatorResult.TYPE_ERROR, ERR_CODE_40121);
+    }
+
+    /** エラーコードマップ：支店名 */
+    private static final HashMap<ValidatorResult, String> ERR_MAP_BRANCH_NAME = new HashMap<ValidatorResult, String>();
+    static {
+        /** 必須エラー */
+        ERR_MAP_BRANCH_NAME.put(ValidatorResult.REQUISITE_ERROR,
+                ERR_CODE_40122);
+        /** 桁数エラー */
+        ERR_MAP_BRANCH_NAME.put(ValidatorResult.LENGTH_ERROR, ERR_CODE_40123);
+    }
+
+    /** エラーコードマップ：預金種目区分 */
+    private static final HashMap<ValidatorResult, String> ERR_MAP_ACCOUNT_TYPE = new HashMap<ValidatorResult, String>();
+    static {
+        /** 必須エラー */
+        ERR_MAP_ACCOUNT_TYPE.put(ValidatorResult.REQUISITE_ERROR,
+                ERR_CODE_40124);
+        /** 桁数エラー */
+        ERR_MAP_ACCOUNT_TYPE.put(ValidatorResult.LENGTH_ERROR, ERR_CODE_40125);
+        /** 種別エラー */
+        ERR_MAP_ACCOUNT_TYPE.put(ValidatorResult.TYPE_ERROR, ERR_CODE_40126);
+    }
+
+    /** エラーコードマップ：口座番号(10桁) */
+    private static final HashMap<ValidatorResult, String> ERR_MAP_ACCOUNT_NO = new HashMap<ValidatorResult, String>();
+    static {
+        /** 必須エラー */
+        ERR_MAP_ACCOUNT_NO.put(ValidatorResult.REQUISITE_ERROR, ERR_CODE_40127);
+        /** 桁数エラー */
+        ERR_MAP_ACCOUNT_NO.put(ValidatorResult.LENGTH_ERROR, ERR_CODE_40128);
+        /** 種別エラー */
+        ERR_MAP_ACCOUNT_NO.put(ValidatorResult.TYPE_ERROR, ERR_CODE_40129);
+    }
+
+    /** エラーコードマップ：カード番号(下4桁) */
+    private static final HashMap<ValidatorResult, String> ERR_MAP_CARD_NO = new HashMap<ValidatorResult, String>();
+    static {
+        /** 必須エラー */
+        ERR_MAP_CARD_NO.put(ValidatorResult.REQUISITE_ERROR, ERR_CODE_40130);
+        /** 桁数エラー */
+        ERR_MAP_CARD_NO.put(ValidatorResult.LENGTH_ERROR, ERR_CODE_40131);
+        /** 種別エラー */
+        ERR_MAP_CARD_NO.put(ValidatorResult.TYPE_ERROR, ERR_CODE_40132);
+    }
+
+    /** エラーコードマップ：有効期限 */
+    private static final HashMap<ValidatorResult, String> ERR_MAP_EXPIRE_DATE = new HashMap<ValidatorResult, String>();
+    static {
+        /** 必須エラー */
+        ERR_MAP_EXPIRE_DATE.put(ValidatorResult.REQUISITE_ERROR,
+                ERR_CODE_40133);
+        /** 桁数エラー */
+        ERR_MAP_EXPIRE_DATE.put(ValidatorResult.LENGTH_ERROR, ERR_CODE_40134);
+        /** 種別エラー */
+        ERR_MAP_EXPIRE_DATE.put(ValidatorResult.TYPE_ERROR, ERR_CODE_40135);
+        /** 書式エラー */
+        ERR_MAP_EXPIRE_DATE.put(ValidatorResult.TYPE_ERROR, ERR_CODE_40136);
+    }
+
+    /** エラーコードマップ：申込書イメージ番号 */
+    private static final HashMap<ValidatorResult, String> ERR_MAP_IMAGE_NO = new HashMap<ValidatorResult, String>();
+    static {
+        /** 必須エラー */
+        ERR_MAP_IMAGE_NO.put(ValidatorResult.REQUISITE_ERROR, ERR_CODE_40137);
+        /** 桁数エラー */
+        ERR_MAP_IMAGE_NO.put(ValidatorResult.LENGTH_ERROR, ERR_CODE_40138);
+        /** 種別エラー */
+        ERR_MAP_IMAGE_NO.put(ValidatorResult.TYPE_ERROR, ERR_CODE_40139);
+    }
+
+    @Override
+    protected final void validateService() throws ApiException {
+        // 銀行コード
+        validateBankNo();
+        // 支店コード
+        validateBranchNo();
+        // 支店名
+        validateBranchName();
+        // 預金種目区分
+        validateAccountType();
+        // 口座番号(10桁)
+        validateAccountNo();
+        // カード番号(下4桁)
+        validateCardNo();
+        // 有効期限
+        validateExpireDate();
+        // 申込書イメージ番号
+        validateImageNo();
+    }
+
+    /**
+     * bankNo を取得する。
+     *
+     * @return bankNo
+     */
+    public final String getBankNo() {
+        return bankNo;
+    }
+
+    /**
+     * bankNo を設定する。
+     *
+     * @param bankNo
+     */
+    public final void setBankNo(final String bankNo) {
+        this.bankNo = bankNo;
+    }
+
+    /**
+     * branchNo を取得する。
+     *
+     * @return branchNo
+     */
+    public final String getBranchNo() {
+        return branchNo;
+    }
+
+    /**
+     * branchNo を設定する。
+     *
+     * @param branchNo
+     */
+    public final void setBranchNo(final String branchNo) {
+        this.branchNo = branchNo;
+    }
+
+    /**
+     * branchName を取得する。
+     *
+     * @return branchName
+     */
+    public final String getBranchName() {
+        return branchName;
+    }
+
+    /**
+     * branchName を設定する。
+     *
+     * @param branchName
+     */
+    public final void setBranchName(final String branchName) {
+        this.branchName = branchName;
+    }
+
+    /**
+     * accountType を取得する。
+     *
+     * @return accountType
+     */
+    public final String getAccountType() {
+        return accountType;
+    }
+
+    /**
+     * accountType を設定する。
+     *
+     * @param accountType
+     */
+    public final void setAccountType(final String accountType) {
+        this.accountType = accountType;
+    }
+
+    /**
+     * accountNo を取得する。
+     *
+     * @return accountNo
+     */
+    public final String getAccountNo() {
+        return accountNo;
+    }
+
+    /**
+     * accountNo を設定する。
+     *
+     * @param accountNo
+     */
+    public final void setAccountNo(final String accountNo) {
+        this.accountNo = accountNo;
+    }
+
+    /**
+     * cardNo を取得する。
+     *
+     * @return cardNo
+     */
+    public final String getCardNo() {
+        return cardNo;
+    }
+
+    /**
+     * cardNo を設定する。
+     *
+     * @param cardNo
+     */
+    public final void setCardNo(final String cardNo) {
+        this.cardNo = cardNo;
+    }
+
+    /**
+     * expireDate を取得する。
+     *
+     * @return expireDate
+     */
+    public final String getExpireDate() {
+        return expireDate;
+    }
+
+    /**
+     * expireDate を設定する。
+     *
+     * @param expireDate
+     */
+    public final void setExpireDate(final String expireDate) {
+        this.expireDate = expireDate;
+    }
+
+    /**
+     * imageNo を取得する。
+     *
+     * @return imageNo
+     */
+    public final String getImageNo() {
+        return imageNo;
+    }
+
+    /**
+     * imageNo を設定する。
+     *
+     * @param imageNo
+     */
+    public final void setImageNo(final String imageNo) {
+        this.imageNo = imageNo;
+    }
+
+    /**
+     * 銀行コード チェック
+     *
+     * @throws ApiException エラー
+     */
+    private final void validateBankNo() throws ApiException {
+        ApiError apiError = VirutalDebitValidator.validBankNo(this.bankNo);
+        this.checkApiErrorForDnpApiLogicExcetpion(apiError,
+                ProcResult.RESULT_CODE_401.getCode(), ERR_MAP_BANK_NO);
+    }
+
+    /**
+     * 支店コード チェック
+     *
+     * @throws ApiException エラー
+     */
+    private final void validateBranchNo() throws ApiException {
+        ApiError apiError = VirutalDebitValidator.validBranchNo(this.branchNo);
+        this.checkApiErrorForDnpApiLogicExcetpion(apiError,
+                ProcResult.RESULT_CODE_401.getCode(), ERR_MAP_BRANCH_NO);
+    }
+
+    /**
+     * 支店名 チェック
+     *
+     * @throws ApiException エラー
+     */
+    private final void validateBranchName() throws ApiException {
+        ApiError apiError = VirutalDebitValidator
+                .validBranchName(this.branchName);
+        this.checkApiErrorForDnpApiLogicExcetpion(apiError,
+                ProcResult.RESULT_CODE_401.getCode(), ERR_MAP_BRANCH_NAME);
+    }
+
+    /**
+     * 預金種目区分 チェック
+     *
+     * @throws ApiException エラー
+     */
+    private final void validateAccountType() throws ApiException {
+        ApiError apiError = VirutalDebitValidator
+                .validAccountType(this.accountType);
+        this.checkApiErrorForDnpApiLogicExcetpion(apiError,
+                ProcResult.RESULT_CODE_401.getCode(), ERR_MAP_ACCOUNT_TYPE);
+    }
+
+    /**
+     * 口座番号(10桁) チェック
+     *
+     * @throws ApiException エラー
+     */
+    private final void validateAccountNo() throws ApiException {
+        ApiError apiError = VirutalDebitValidator
+                .validAccountNo(this.accountNo);
+        this.checkApiErrorForDnpApiLogicExcetpion(apiError,
+                ProcResult.RESULT_CODE_401.getCode(), ERR_MAP_ACCOUNT_NO);
+    }
+
+    /**
+     * カード番号(下4桁) チェック
+     *
+     * @throws ApiException エラー
+     */
+    private final void validateCardNo() throws ApiException {
+        ApiError apiError = VirutalDebitValidator.validCardNo(this.cardNo);
+        this.checkApiErrorForDnpApiLogicExcetpion(apiError,
+                ProcResult.RESULT_CODE_401.getCode(), ERR_MAP_CARD_NO);
+    }
+
+    /**
+     * 有効期限 チェック
+     *
+     * @throws ApiException エラー
+     */
+    private final void validateExpireDate() throws ApiException {
+        ApiError apiError = VirutalDebitValidator
+                .validExpireDate(this.expireDate);
+        this.checkApiErrorForDnpApiLogicExcetpion(apiError,
+                ProcResult.RESULT_CODE_401.getCode(), ERR_MAP_EXPIRE_DATE);
+    }
+
+    /**
+     * 申込書イメージ番号 チェック
+     *
+     * @throws ApiException エラー
+     */
+    private final void validateImageNo() throws ApiException {
+        ApiError apiError = VirutalDebitValidator.validImageNo(this.imageNo);
+        this.checkApiErrorForDnpApiLogicExcetpion(apiError,
+                ProcResult.RESULT_CODE_401.getCode(), ERR_MAP_IMAGE_NO);
+    }
+
+}
+</pre>
+
+package jp.co.dnp.wallet.api.service.virtualdebit.logic.resparam.xmlentity;
+
+import javax.xml.bind.annotation.XmlAccessType;
+import javax.xml.bind.annotation.XmlAccessorType;
+import javax.xml.bind.annotation.XmlRootElement;
+
+import jp.co.dnp.wallet.api.core.logic.resparam.xmlentity.WalletApiResXmlEntity;
+
+/**
+ * カードサービス登録レスポンスエンティテイ
+ */
+@XmlAccessorType(XmlAccessType.FIELD)
+@XmlRootElement(name = "response")
+public class LinkUseInfoLogicResXmlEntity extends WalletApiResXmlEntity {
+
+    /**
+     * serialVersionUID
+     */
+    private static final long serialVersionUID = 1L;
+
+}
+package jp.co.dnp.wallet.api.service.virtualdebit.logic.resparam;
+
+import jp.co.dnp.wallet.api.mizuho.service.core.logic.BaseApiNonMaskLogicRes;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.resparam.xmlentity.LinkUseInfoLogicResXmlEntity;
+
+/**
+ * レスポンスパラメータクラス
+ */
+public class LinkUseInfoLogicRes
+        extends BaseApiNonMaskLogicRes<LinkUseInfoLogicResXmlEntity> {
+
+}
