@@ -1354,3 +1354,277 @@ public class LinkUseInfoLogicRes
         extends BaseApiNonMaskLogicRes<LinkUseInfoLogicResXmlEntity> {
 
 }
+
+package jp.co.dnp.wallet.api.service.virtualdebit.action;
+
+import java.io.PrintWriter;
+import java.sql.Timestamp;
+
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+
+import org.apache.struts2.ServletActionContext;
+import org.apache.struts2.interceptor.ServletResponseAware;
+
+import com.opensymphony.xwork2.ActionSupport;
+
+import jp.co.dnp.wallet.api.base.logic.BaseApiLogic;
+import jp.co.dnp.wallet.api.core.code.ApiId;
+import jp.co.dnp.wallet.api.core.code.MessageCode;
+import jp.co.dnp.wallet.api.core.code.ProcResult;
+import jp.co.dnp.wallet.api.core.domain.database.HibernateManager;
+import jp.co.dnp.wallet.api.core.dto.ApiError;
+import jp.co.dnp.wallet.api.core.lang.ApiException;
+import jp.co.dnp.wallet.api.core.logic.ILogicRes;
+import jp.co.dnp.wallet.api.core.setting.ApplicationConfig;
+import jp.co.dnp.wallet.api.core.utility.DateUtility;
+import jp.co.dnp.wallet.api.core.utility.logger.ApplicationLogger;
+import jp.co.dnp.wallet.api.logic.IApiLogic;
+import jp.co.dnp.wallet.api.mizuho.service.core.reqparam.BaseServiceLogicReq;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.GetUseInfoLogic;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.LinkUseInfoLogic;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.ReleaseUseInfoLogic;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.reqparam.GetUseInfoLogicReq;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.reqparam.LinkUseInfoLogicReq;
+import jp.co.dnp.wallet.api.service.virtualdebit.logic.reqparam.ReleaseUseInfoLogicReq;
+
+/**
+ * オートデビットカードアクション
+ */
+public class WalletVirtualDebitApiAction extends ActionSupport
+        implements ServletResponseAware {
+
+    /**
+     * シリアルバージョン
+     */
+    private static final long serialVersionUID = 1L;
+
+    /**
+     * エラーコード
+     */
+    private static final String ERR_CODE_004 = ApiId.API_ID_10000000.getId()
+            + ProcResult.SYSTEM_ERROR.getCode() + "04";
+
+    /**
+     * エラーコード
+     */
+    public static final String ERR_CODE_005 = ApiId.API_ID_10000000.getId()
+            + ProcResult.SYSTEM_ERROR.getCode() + "05";
+
+    /**
+     * LOGGER
+     */
+    private static final ApplicationLogger LOGGER = new ApplicationLogger(
+            WalletVirtualDebitApiAction.class.getName());
+
+    /**
+     * HTTPレスポンス
+     */
+    // transient修飾子はfindbugs対応。HttpServletResponseの直列化は不要
+    private transient HttpServletResponse response;
+
+    @Override
+    public final void setServletResponse(final HttpServletResponse response) {
+        this.response = response;
+    }
+
+    /**
+     * getServletResponse
+     *
+     * @return HttpServletResponse
+     */
+    public final HttpServletResponse getServletResponse() {
+        return this.response;
+    }
+
+    /**
+     * サービス登録処理を実行する。
+     *
+     * @return 実行結果
+     */
+    public final String linkUseInfo() {
+        try {
+            IApiLogic logic = (IApiLogic) new LinkUseInfoLogic();
+            BaseServiceLogicReq param = (BaseServiceLogicReq) new LinkUseInfoLogicReq();
+            String xml = executeLogic(ServletActionContext.getRequest(), logic,
+                    param);
+            sendResponse(xml);
+        } catch (Throwable e) {
+            try {
+                LOGGER.fatal(new ApiError(ERR_CODE_004,
+                        MessageCode.E_00000_008_002.getCode()), e);
+                sendResponse(ApplicationConfig.getSystemErrorResponse());
+            } catch (ApiException ae) {
+                LOGGER.fatal(ERR_CODE_004, e.getMessage(), e);
+            }
+        } finally {
+            try {
+                // session終了
+                HibernateManager.finishAll();
+            } catch (Throwable t) {
+                // なし
+            }
+        }
+        return null;
+    }
+
+    /**
+     * サービス解除処理を実行する。
+     *
+     * @return 実行結果
+     */
+    public final String releaseUseInfo() {
+        try {
+            IApiLogic logic = (IApiLogic) new ReleaseUseInfoLogic();
+            BaseServiceLogicReq param = (BaseServiceLogicReq) new ReleaseUseInfoLogicReq();
+            String xml = executeLogic(ServletActionContext.getRequest(), logic,
+                    param);
+            sendResponse(xml);
+        } catch (Throwable e) {
+            try {
+                LOGGER.fatal(new ApiError(ERR_CODE_004,
+                        MessageCode.E_00000_008_002.getCode()), e);
+                sendResponse(ApplicationConfig.getSystemErrorResponse());
+            } catch (ApiException ae) {
+                LOGGER.fatal(ERR_CODE_004, e.getMessage(), e);
+            }
+        } finally {
+            try {
+                // session終了
+                HibernateManager.finishAll();
+            } catch (Throwable t) {
+                // なし
+            }
+        }
+        return null;
+    }
+
+    /**
+     * サービス情報取得処理を実行する。
+     *
+     * @return 実行結果
+     */
+    public final String getUseInfo() {
+        try {
+            IApiLogic logic = (IApiLogic) new GetUseInfoLogic();
+            BaseServiceLogicReq param = (BaseServiceLogicReq) new GetUseInfoLogicReq();
+            String xml = executeLogic(ServletActionContext.getRequest(), logic,
+                    param);
+            sendResponse(xml);
+        } catch (Throwable e) {
+            try {
+                LOGGER.fatal(new ApiError(ERR_CODE_004,
+                        MessageCode.E_00000_008_002.getCode()), e);
+                sendResponse(ApplicationConfig.getSystemErrorResponse());
+            } catch (ApiException ae) {
+                LOGGER.fatal(ERR_CODE_004, e.getMessage(), e);
+            }
+        } finally {
+            try {
+                // session終了
+                HibernateManager.finishAll();
+            } catch (Throwable t) {
+                // なし
+            }
+        }
+        return null;
+    }
+
+    /**
+     * アクション共通処理を行う。戻り値はXML文字列
+     *
+     * @param request HTTPリクエスト
+     * @param logic ビジネスロジック
+     * @param param ビジネスロジックパラメータ
+     * @return レスポンスXML
+     */
+    protected String executeLogic(final HttpServletRequest request,
+            final IApiLogic logic, final BaseServiceLogicReq param) {
+        ApplicationLogger logger = new ApplicationLogger(
+                this.getClass().getName());
+
+        // レスポンス用XML
+        String xml = null;
+
+        // 開始日時
+        Timestamp startTime = DateUtility.getCurrentTime();
+
+        // パラメータの解析を行う。
+        try {
+
+            param.setHttpReq(request);
+
+            // 端末からのパラメータのログ出力を行う。
+            logger.info(param.getStringDataForLog());
+
+            // ビジネスロジック実行
+            ILogicRes res = logic.execute(param);
+
+            try {
+                xml = res.getXMLResponse();
+            } catch (ApiException e) {
+                xml = ApplicationConfig.getSystemErrorResponse();
+            } catch (Throwable t) {
+                xml = ApplicationConfig.getSystemErrorResponse();
+            }
+
+            // ログ用XML（マスキング）
+            String logXml = null;
+            try {
+                logXml = res.getStringDataForLog();
+            } catch (ApiException e) {
+                logXml = ApplicationConfig.getSystemErrorResponse();
+            } catch (Throwable t) {
+                logXml = ApplicationConfig.getSystemErrorResponse();
+            }
+
+            // ログ出力
+            logger.info(logXml);
+        } catch (ApiException e) {
+            xml = ApplicationConfig.getSystemErrorResponse();
+            logger.info(ApplicationConfig.getSystemErrorResponse());
+        }
+
+        // 終了日時
+        Timestamp endTime = DateUtility.getCurrentTime();
+
+        logger.info(((BaseApiLogic) logic).getSepIdForWalletApiLog() + "："
+                + DateUtility.getExecuteTime(startTime, endTime));
+
+        return xml;
+    }
+
+    /**
+     * 返信電文を送信する。
+     *
+     * @param res レスポンス
+     */
+    private void sendResponse(final String res) {
+        PrintWriter writer = null;
+
+        try {
+            try {
+                // 電文送信
+                StringBuilder sb = new StringBuilder(res);
+                if (response == null) {
+                    throw new Exception("response null");
+                }
+                response.setCharacterEncoding("UTF-8");
+                writer = response.getWriter();
+                writer.print(sb.toString());
+            } finally {
+                if (writer != null) {
+                    writer.close();
+                    writer = null;
+                }
+            }
+        } catch (Throwable e) {
+            try {
+                LOGGER.fatal(new ApiError(ERR_CODE_005,
+                        MessageCode.E_00000_008_001.getCode()), e);
+            } catch (ApiException ae) {
+                // Nothing to do...
+            }
+        }
+    }
+}
