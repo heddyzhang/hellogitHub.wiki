@@ -1001,3 +1001,51 @@ public class GetUseInfoLogic extends BaseServiceLogic {
     }
 
 }
+
+
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<response>
+    <result>
+        <code>000</code>
+    </result>
+    <responseContext>
+        <registerInfoItemList>
+            <registerInfoItem>
+                <itemId>001</itemId>
+                <registerContents>20170723080000</registerContents>
+            </registerInfoItem>
+            <registerInfoItem>
+                <itemId>002</itemId>
+                <registerContents>9999</registerContents>
+            </registerInfoItem>
+            <registerInfoItem>
+                <itemId>003</itemId>
+                <registerContents>1234567890123456789</registerContents>
+            </registerInfoItem>
+            <registerInfoItem>
+                <itemId>004</itemId>
+                <registerContents>0001</registerContents>
+            </registerInfoItem>
+            <registerInfoItem>
+                <itemId>005</itemId>
+                <registerContents>1</registerContents>
+            </registerInfoItem>
+            <registerInfoItem>
+                <itemId>006</itemId>
+                <registerContents>00001</registerContents>
+            </registerInfoItem>
+            <registerInfoItem>
+                <itemId>007</itemId>
+                <registerContents>市ヶ谷</registerContents>
+            </registerInfoItem>
+            <registerInfoItem>
+                <itemId>008</itemId>
+                <registerContents>1234567890</registerContents>
+            </registerInfoItem>
+            <registerInfoItem>
+                <itemId>009</itemId>
+                <registerContents>9999999999ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ</registerContents>
+            </registerInfoItem>
+        </registerInfoItemList>
+    </responseContext>
+</response>
