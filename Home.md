@@ -1,4 +1,96 @@
 
+package jp.co.dnp.wallet.api.mizuho.core.code;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 取引種類コード
+ */
+public enum AccountType {
+
+    /**
+     * 1：普通預金
+     */
+    ORDINARY("1","普通"),
+
+    /**
+     * 2：当座預金
+     */
+    CURRENT("2","当座"),
+
+    /**
+     * 4：貯蓄預金
+     */
+    SAVINGS("4","貯蓄"),
+
+    /**
+     * 9：その他
+     */
+    OTHER("9","その他"),
+
+    ;
+
+    private static final Map<String, AccountType> CODE_TO_ENUM_MAP = new HashMap<>();
+
+    static {
+        for (AccountType value : values()) {
+            CODE_TO_ENUM_MAP.put(value.getCode(), value);
+        }
+    }
+
+    /** コード値. */
+    private String code;
+
+    /**
+     * ID
+     */
+    private final String name;
+
+    /**
+     * コンストラクタ.
+     *
+     * @param c コード値
+     */
+    private AccountType(final String c,final String name) {
+        code = c;
+        this.name =name;
+    }
+
+    /**
+     * コード値を取得します。
+     *
+     * @return コード値
+     */
+    public String getCode() {
+        return code;
+    }
+
+    /**
+     * コード値 から enum に変換する
+     *
+     * <pre>
+     * 対応する enum が存在しない場合は null を返す。
+     * </pre>
+     *
+     * @param code コード値
+     * @return enum 値
+     */
+    public static AccountType fromCode(final String code) {
+        return CODE_TO_ENUM_MAP.get(code);
+    }
+
+    /**
+     * NAMEを取得する。
+     *
+     * @return NAME
+     */
+    public String getName() {
+        return name;
+    }
+
+}
+
 package jp.co.dnp.wallet.api;
 
 import java.io.BufferedWriter;
