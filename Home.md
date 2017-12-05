@@ -1,5 +1,547 @@
 package jp.co.dnp.pssgw.payment.gw.service.paylogic.credit;
 
+import java.util.Date;
+import java.util.List;
+
+import jp.co.dnp.pssgw.payment.core.db.dao.common.StoreDao;
+import jp.co.dnp.pssgw.payment.core.db.entity.common.ClientCompanyEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.common.CreditTerminalEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.common.DepartmentEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.common.StoreEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.common.TerminalEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.common.WebStoreSettingEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.tenant.WebDealEntity;
+import jp.co.dnp.pssgw.payment.core.db.session.DatabaseSession;
+import jp.co.dnp.pssgw.payment.core.util.DBUtility;
+import jp.co.dnp.pssgw.payment.core.util.DateUtility;
+import jp.co.dnp.pssgw.payment.core.util.encrypt.DecryptUtility;
+import jp.co.dnp.pssgw.payment.core.util.encrypt.EncryptUtility;
+import jp.co.dnp.pssgw.payment.gw.PaymentException;
+import jp.co.dnp.pssgw.payment.gw.PaymentRequest;
+import jp.co.dnp.pssgw.payment.gw.PaymentResponse;
+import jp.co.dnp.pssgw.payment.gw.constants.PaymentErrorCode;
+import jp.co.dnp.pssgw.payment.gw.constants.PaymentValidators;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.ClientCompanyStatus;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.CreditPaymentType;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.DepartmentStatus;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.StoreStatus;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.TerminalStatus;
+import jp.co.dnp.pssgw.payment.gw.service.paylogic.PaymentLogic;
+
+import org.apache.commons.lang.StringUtils;
+
+/**
+ * <p>
+ * 非対面クレジットロジッククラス。
+ * </p>
+ *
+ * @author d317450
+ */
+public abstract class PaymentLogicWebCredit extends PaymentLogic {
+
+    /** EX接続ヴァージョン無し. */
+    protected static final String EX_CON_VER_NON = "NON";
+
+    /** EX接続ヴァージョン1.0. */
+    protected static final String EX_CON_VER_1_0 = "1.0";
+
+    /** EX接続ヴァージョン1.1. */
+    protected static final String EX_CON_VER_1_1 = "1.1";
+
+    /** EX接続ヴァージョン2.0. */
+    protected static final String EX_CON_VER_2_0 = "2.0";
+
+    /** 非対面店舗設定エンティティ. */
+    private WebStoreSettingEntity webStoreSettingEntity;
+
+    /** 店舗エンティティ. */
+    private StoreEntity storeEntity;
+
+    /** 所属エンティティ. */
+    private DepartmentEntity departmentEntity;
+
+    /** 契約企業エンティティ. */
+    private ClientCompanyEntity clientCompanyEntity;
+
+    /** 端末エンティティ. */
+    private TerminalEntity terminalEntity;
+
+    /** クレジット端末エンティティ. */
+    private CreditTerminalEntity creditTerminalEntity;
+
+    private DecryptUtility decryptUtility;
+
+    private EncryptUtility encryptUtility;
+
+    /**
+     * <p>
+     * コンストラクタ。
+     * </p>
+     *
+     * @author d317450
+     *
+     * @param databaseSession データベースセッション
+     */
+    public PaymentLogicWebCredit(DatabaseSession databaseSession) {
+        super(databaseSession);
+    }
+
+    /**
+     * <p>
+     * 入力パラメータチェック。
+     * </p>
+     *
+     * @author d317450
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @throws PaymentException 入力パラメータチェックエラー
+     */
+    protected abstract void validateParam(PaymentRequest paymentRequest) throws PaymentException;
+
+    /**
+     * <p>
+     * 店舗情報の存在・状態チェック。
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @throws PaymentException 決済サービス例外
+     */
+    protected void findStoreByShopIDAndCheck(PaymentRequest paymentRequest) throws PaymentException {
+        List<StoreEntity> listStore = null;
+
+        Date currentDay = DateUtility.getCurrentDay();
+        String shopId = paymentRequest.getValue(PaymentRequest.Keys.Credit.SHOPID);
+        if (StringUtils.isNotEmpty(shopId)) {
+            // DBから店舗IDをキーに店舗情報を取得する。
+            StoreDao dao = new StoreDao(getCommonSession());
+            listStore = dao.findStoreByTerminalId(shopId);
+        }
+
+        // 検索結果がNULLまたは０件の場合
+        if (listStore == null || listStore.size() == 0) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_ACL01302);
+        }
+
+        storeEntity = listStore.get(0);
+        webStoreSettingEntity = storeEntity.getWebStoreSettingEntity();
+        departmentEntity = storeEntity.getDepartmentEntity();
+        clientCompanyEntity = departmentEntity.getClientCompanyEntity();
+        terminalEntity = storeEntity.getTerminalEntitySet().toArray(
+            new TerminalEntity[storeEntity.getTerminalEntitySet().size()])[0];
+        creditTerminalEntity = terminalEntity.getCreditTerminalEntity();
+
+        // 店舗情報の状態チェック
+        // 店舗状態が「使用中」以外の場合
+        if (StoreStatus.USED.getUid() != storeEntity.getStoreStatusUid()) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_ACL01306);
+        }
+        // 所属状態が「使用中」以外の場合
+        if (DepartmentStatus.USED.getUid() != departmentEntity.getDepartmentStatusUid()) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_ACL01306);
+        }
+        // 契約企業状態が「使用中」以外の場合
+        if (ClientCompanyStatus.USED.getUid() != clientCompanyEntity.getClientCompanyStatusUid()) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_ACL01306);
+        }
+        // 端末状態が「使用中」以外の場合
+        if (TerminalStatus.USED.getUid() != terminalEntity.getTerminalStatusUid()) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_ACL01306);
+        }
+
+        // 端末.利用開始日 <= 現在日時 <= 端末.利用終了日でない場合
+        if (terminalEntity.getUseStartDay() != null
+            && !(terminalEntity.getUseStartDay().compareTo(currentDay) <= 0)) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_ACL01306);
+        }
+        if (terminalEntity.getUseEndDay() != null
+            && !(0 <= terminalEntity.getUseEndDay().compareTo(currentDay))) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_ACL01306);
+        }
+
+        // クレジット端末.利用開始日 <= 現在日時 <= クレジット端末.利用終了日でない場合
+        if (creditTerminalEntity.getUseStartDay() != null
+            && !(creditTerminalEntity.getUseStartDay().compareTo(currentDay) <= 0)) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_ACL01306);
+        }
+        if (creditTerminalEntity.getUseEndDay() != null
+            && !(0 <= creditTerminalEntity.getUseEndDay().compareTo(currentDay))) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_ACL01306);
+        }
+    }
+
+    /**
+     * <p>
+     * Hibernateのテナントスキーマ用Session用契約企業UIDをセットする。
+     * </p>
+     *
+     * @author cc13611
+     *
+     * @throws PaymentException 契約企業UIDが存在しない場合
+     */
+    protected void setClientCompanyUid() throws PaymentException {
+        if (clientCompanyEntity != null) {
+            setClientCompanyUid(clientCompanyEntity.getClientCompanyUid());
+        }
+    }
+
+    /**
+     * <p>
+     * EX接続バージョンを取得する。
+     * </p>
+     *
+     * @author cC13611
+     *
+     * @return EX接続バージョン
+     */
+    protected String getExConVersion() {
+        // EX接続バージョン定義
+        String ver = EX_CON_VER_NON;
+        if (webStoreSettingEntity != null) {
+            if (webStoreSettingEntity.isWebapiExConFlg()) {
+                if (webStoreSettingEntity.isWebapiExConKeyAuthFlg()) {
+                    ver = EX_CON_VER_2_0;
+                } else {
+                    if (webStoreSettingEntity.isWebapiExConPassAuthFlg()) {
+                        ver = EX_CON_VER_1_1;
+                    } else {
+                        ver = EX_CON_VER_1_0;
+                    }
+                }
+            }
+        }
+        return ver;
+    }
+
+    /**
+     * <p>
+     * value値をレスポンスに設定。
+     * </p>
+     *
+     * @author ｃｃ13611
+     *
+     * @param paymentResponse 決済共通レスポンス
+     * @param key key値
+     * @param value value値
+     */
+    protected void setPaymentResponse(PaymentResponse paymentResponse,
+        PaymentResponse.Key key,
+        String value) {
+        // value値を設定する
+        paymentResponse.putValue(key, value);
+    }
+
+    /**
+     * <p>
+     * エラーコードをレスポンスに設定。
+     * </p>
+     *
+     * @author ｃｃ13611
+     *
+     * @param paymentResponse 決済共通レスポンス
+     * @param errorCode エラーコード
+     */
+    protected void setErrorResponse(PaymentResponse paymentResponse,
+        String errorCode) {
+        // エラーコードを設定する
+        setPaymentResponse(paymentResponse,
+            PaymentResponse.Keys.Credit.WEB_ERRORID,
+            errorCode);
+    }
+
+    /**
+     * <p>
+     * カード番号を暗号化。
+     * </p>
+     *
+     * @author cc13611
+     *
+     * @param pan カード番号
+     * @return 暗号化されたカード番号
+     */
+    protected String encryptPan(String pan) {
+
+        if (!PaymentValidators.NOT_EMPTY.validate(pan)) {
+            return pan;
+        }
+
+        // カード番号を暗号化
+        return getEncryptUtility().encryptPan(pan);
+    }
+
+    /**
+     * <p>
+     * 暗号化されたカード番号を復号化。
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param encryPan 暗号化されたカード番号
+     * @return 復号化されたカード番号
+     */
+    protected String decryptPan(String encryPan) {
+
+        // 暗号化されたデータを復号化
+        return getDecryptUtility().decryptPan(encryPan);
+    }
+
+    /**
+     * <p>
+     * 暗号化されたカード番号を復号化。
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param encryPan 暗号化されたカード番号
+     * @return 復号化されたカード番号
+     */
+    protected String decryptPanSafeNull(String encryPan) {
+
+        if (encryPan == null) {
+            return null;
+        }
+
+        // 暗号化されたデータを復号化
+        return getDecryptUtility().decryptPan(encryPan);
+    }
+
+
+    /**
+     * <p>
+     * 暗号化された値を復号化。
+     * </p>
+     *
+     * @author cc13611
+     *
+     * @param encryVal 暗号化された値
+     * @return 復号化された値
+     */
+    protected String decryptStore(String encryVal) {
+
+        // 暗号化されたデータを復号化
+        return getDecryptUtility().decryptStore(encryVal);
+    }
+
+    /**
+     * <p>
+     * 暗号化された値を復号化。
+     * </p>
+     *
+     * @author cc13611
+     *
+     * @param encryVal 暗号化された値
+     * @return 復号化された値
+     */
+    protected String decryptStoreSafeNull(String encryVal) {
+
+        if (encryVal == null) {
+            return null;
+        }
+
+        // 暗号化されたデータを復号化
+        return decryptStore(encryVal);
+    }
+
+    /**
+     * <p>
+     * 暗号化ユーティリティクラス取得。
+     * </p>
+     *
+     * @author ｃｃ13611
+     * @return 暗号化ユーティリティクラス
+     */
+    protected EncryptUtility getEncryptUtility() {
+        if (encryptUtility == null) {
+            encryptUtility = new EncryptUtility(getCommonSession(), getClientCompanyUid());
+        }
+        return encryptUtility;
+    }
+
+    /**
+     * <p>
+     * 復号化ユーティリティクラス取得。
+     * </p>
+     *
+     * @author ｃｃ13611
+     * @return 復号化ユーティリティクラス
+     */
+    protected DecryptUtility getDecryptUtility() {
+        if (decryptUtility == null) {
+            decryptUtility = new DecryptUtility(getCommonSession(), getClientCompanyUid());
+        }
+        return decryptUtility;
+    }
+
+    /**
+     * webStoreSettingEntityを取得する。
+     *
+     * @author cC19357
+     *
+     * @return webStoreSettingEntity
+     */
+    public WebStoreSettingEntity getWebStoreSettingEntity() {
+        return webStoreSettingEntity;
+    }
+
+    /**<p>非対面取引 をコピーする。</p>
+     *
+     * @param webDealEntity 非対面取引
+     * @return 非対面取引
+     */
+    protected WebDealEntity copyWebDealEntity(WebDealEntity webDealEntity) {
+        WebDealEntity copy = new WebDealEntity();
+        copy.setAffiliatedCardEntity(webDealEntity.getAffiliatedCardEntity());
+        copy.setAffiliatedCardFlg(webDealEntity.isAffiliatedCardFlg());
+        copy.setAffiliatedCardName(webDealEntity.getAffiliatedCardName());
+        copy.setAuthSuccessDay(webDealEntity.getAuthSuccessDay());
+        copy.setBatchId(webDealEntity.getBatchId());
+        copy.setCapReserveDay(webDealEntity.getCapReserveDay());
+        copy.setCapSuccessDay(webDealEntity.getCapSuccessDay());
+        copy.setCaptureDay(webDealEntity.getCaptureDay());
+        copy.setCardNoLast4digits(webDealEntity.getCardNoLast4digits());
+        copy.setCardNoMask(webDealEntity.getCardNoMask());
+        copy.setCardStatusUid(webDealEntity.getCardStatusUid());
+        copy.setCreditCardCoEntity(webDealEntity.getCreditCardCoEntity());
+        copy.setCreditCardCoName(webDealEntity.getCreditCardCoName());
+        copy.setCreditPaymentTypeUid(webDealEntity.getCreditPaymentTypeUid());
+        copy.setDealAmount(webDealEntity.getDealAmount());
+        copy.setDealOperationTypeUid(webDealEntity.getDealOperationTypeUid());
+        copy.setDealTypeUid(webDealEntity.getDealTypeUid());
+        copy.setEci(webDealEntity.getEci());
+        copy.setErrorCount(webDealEntity.getErrorCount());
+        copy.setExpirationDateMonth(webDealEntity.getExpirationDateMonth());
+        copy.setExpirationDateYear(webDealEntity.getExpirationDateYear());
+        copy.setFileId(webDealEntity.getFileId());
+        copy.setHoldingCardEntity(webDealEntity.getHoldingCardEntity());
+        copy.setInQueueFlg(webDealEntity.isInQueueFlg());
+        copy.setInstallmentCount(webDealEntity.getInstallmentCount());
+        copy.setItemCd(webDealEntity.getItemCd());
+        copy.setLastAuthorizationNo(webDealEntity.getLastAuthorizationNo());
+        copy.setLastDealModifiedDate(webDealEntity.getLastDealModifiedDate());
+        copy.setLastModifiedDate(webDealEntity.getLastModifiedDate());
+        copy.setLastOrderNo(webDealEntity.getLastOrderNo());
+        copy.setLastPaymentNo(webDealEntity.getLastPaymentNo());
+        copy.setLastResultCd(webDealEntity.getLastResultCd());
+        copy.setLockFlg(webDealEntity.isLockFlg());
+        copy.setMemberStoreCategoryCd(webDealEntity.getMemberStoreCategoryCd());
+        copy.setMemberStoreCoCd(webDealEntity.getMemberStoreCoCd());
+        copy.setMemberStoreCompanyCd(webDealEntity.getMemberStoreCompanyCd());
+        copy.setMemberStoreNo(webDealEntity.getMemberStoreNo());
+        copy.setMemberStoreTerminalNo(webDealEntity.getMemberStoreTerminalNo());
+        copy.setModifiedDate(webDealEntity.getModifiedDate());
+        copy.setModifyUserEntity(webDealEntity.getModifyUserEntity());
+        copy.setOperateTypeUid(webDealEntity.getOperateTypeUid());
+        copy.setOperationPossibleFlg(webDealEntity.isOperationPossibleFlg());
+        copy.setOption1(webDealEntity.getOption1());
+        copy.setOption2(webDealEntity.getOption2());
+        copy.setOption3(webDealEntity.getOption3());
+        copy.setOrderNo(webDealEntity.getOrderNo());
+        copy.setPares(webDealEntity.getPares());
+        copy.setPayLinkUniqueNo(webDealEntity.getPayLinkUniqueNo());
+        copy.setPaymentTypeUid(webDealEntity.getPaymentTypeUid());
+        copy.setPaymentWayUid(webDealEntity.getPaymentWayUid());
+        copy.setPosDataCd(webDealEntity.getPosDataCd());
+        copy.setPosReceiptNo(webDealEntity.getPosReceiptNo());
+        copy.setReceiptDate(webDealEntity.getReceiptDate());
+        copy.setRegisteredDate(webDealEntity.getRegisteredDate());
+        copy.setRegisterUserEntity(webDealEntity.getRegisterUserEntity());
+        copy.setResultType(webDealEntity.isResultType());
+        copy.setStoreEntity(webDealEntity.getStoreEntity());
+        copy.setStoreId(webDealEntity.getStoreId());
+        copy.setTerminalEntity(webDealEntity.getTerminalEntity());
+        copy.setVeres(webDealEntity.getVeres());
+        copy.setWebDealResultStatusUid(webDealEntity.getWebDealResultStatusUid());
+        copy.setWebDealStatusUid(webDealEntity.getWebDealStatusUid());
+        copy.setWebDealUid(webDealEntity.getWebDealUid());
+        return copy;
+    }
+
+    /**<p>支払区分をDBに登録可能な値に変換する。</p>
+     *
+     * @param paymode 支払区分
+     * @return 支払区分
+     */
+    protected Integer getSafePaymode(String  paymode) {
+        Integer zero = 0;
+        Integer safePaymode = DBUtility.getSafeInteger(paymode, PaymentValidators.Credit.PAYMODE);
+        if (safePaymode.toString().equals(zero.toString())) {
+            return CreditPaymentType.LUMP.getUid();
+        }
+        return safePaymode;
+    }
+
+    /**<p>カード番号をDBに登録可能な値に変換する。</p>
+     *
+     * @param pan カード番号
+     * @return カード番号
+     */
+    protected String getSafePan(String pan) {
+        String sPan = DBUtility.getSafeString(pan, PaymentValidators.Credit.PAN);
+        if (sPan.isEmpty()) {
+            return null;
+        }
+        return sPan;
+    }
+
+    /**
+     * storeEntityを取得する。
+     *
+     * @author cC19357
+     *
+     * @return storeEntity
+     */
+    public StoreEntity getStoreEntity() {
+        return storeEntity;
+    }
+
+    /**
+     * departmentEntityを取得する。
+     *
+     * @author cC19357
+     *
+     * @return departmentEntity
+     */
+    public DepartmentEntity getDepartmentEntity() {
+        return departmentEntity;
+    }
+
+    /**
+     * clientCompanyEntityを取得する。
+     *
+     * @author cC19357
+     *
+     * @return clientCompanyEntity
+     */
+    public ClientCompanyEntity getClientCompanyEntity() {
+        return clientCompanyEntity;
+    }
+
+    /**
+     * terminalEntityを取得する。
+     *
+     * @author cC19357
+     *
+     * @return terminalEntity
+     */
+    public TerminalEntity getTerminalEntity() {
+        return terminalEntity;
+    }
+
+    /**
+     * creditTerminalEntityを取得する。
+     *
+     * @author cC19357
+     *
+     * @return creditTerminalEntity
+     */
+    public CreditTerminalEntity getCreditTerminalEntity() {
+        return creditTerminalEntity;
+    }
+}
+
+package jp.co.dnp.pssgw.payment.gw.service.paylogic.credit;
+
 import jp.co.dnp.pssgw.payment.core.db.dao.tenant.KeepCardDao;
 import jp.co.dnp.pssgw.payment.core.db.entity.tenant.KeepCardEntity;
 import jp.co.dnp.pssgw.payment.core.db.session.DatabaseSession;
