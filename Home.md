@@ -1,3 +1,1192 @@
+package jp.co.dnp.pssgw.payment.gw.service.paylogic.credit;
+
+import java.util.Date;
+import java.util.List;
+
+import jp.co.dnp.pssgw.payment.core.FatalException;
+import jp.co.dnp.pssgw.payment.core.db.dao.common.TerminalDao;
+import jp.co.dnp.pssgw.payment.core.db.dao.common.UserDao;
+import jp.co.dnp.pssgw.payment.core.db.dao.tenant.KeepCardDao;
+import jp.co.dnp.pssgw.payment.core.db.entity.common.UserEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.tenant.CenterDealEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.tenant.CenterDealHistoryEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.tenant.CommonRequestHistoryEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.tenant.HoldingCardEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.tenant.KeepCardEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.tenant.WebDealEntity;
+import jp.co.dnp.pssgw.payment.core.db.entity.tenant.WebDealHistoryEntity;
+import jp.co.dnp.pssgw.payment.core.db.session.DatabaseSession;
+import jp.co.dnp.pssgw.payment.core.hibernate.SequenceAccessorUtils;
+import jp.co.dnp.pssgw.payment.core.setting.ApplicationConfig;
+import jp.co.dnp.pssgw.payment.core.setting.ApplicationProperty;
+import jp.co.dnp.pssgw.payment.core.util.DBUtility;
+import jp.co.dnp.pssgw.payment.core.util.DateUtility;
+import jp.co.dnp.pssgw.payment.core.util.formatter.StringFormatter;
+import jp.co.dnp.pssgw.payment.gw.PaymentException;
+import jp.co.dnp.pssgw.payment.gw.PaymentRequest;
+import jp.co.dnp.pssgw.payment.gw.PaymentResponse;
+import jp.co.dnp.pssgw.payment.gw.constants.PaymentConst;
+import jp.co.dnp.pssgw.payment.gw.constants.PaymentErrorCode;
+import jp.co.dnp.pssgw.payment.gw.constants.PaymentValidators;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.CapFileExportStatus;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.CapFileStatus;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.CenterDealStatus;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.CenterDealType;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.CreditPaymentType;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.DealOperationType;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.DealType;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.OperateType;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.Sequence;
+import jp.co.dnp.pssgw.payment.gw.constants.enums.WebDealResultStatus;
+import jp.co.dnp.pssgw.payment.gw.logger.PaymentLogger;
+import jp.co.dnp.pssgw.payment.gw.plugins.coupon.CashRegisterCoupon;
+import jp.co.dnp.pssgw.payment.gw.service.paylogic.credit.util.CertificationCode;
+import jp.co.dnp.pssgw.payment.gw.service.paymodule.credit.caps.CapsClient;
+import jp.co.dnp.pssgw.payment.gw.service.paymodule.credit.caps.exception.CapsClientException;
+import jp.co.dnp.pssgw.payment.gw.service.paymodule.credit.caps.exception.CapsClientParameterException;
+import jp.co.dnp.pssgw.payment.gw.service.paymodule.credit.caps.exception.CapsClientTimeoutException;
+import jp.co.dnp.pssgw.payment.gw.service.paymodule.credit.caps.params.CapsLog;
+import jp.co.dnp.pssgw.payment.gw.service.paymodule.credit.caps.params.CapsRequestAuthory;
+import jp.co.dnp.pssgw.payment.gw.service.paymodule.credit.caps.params.CapsRequestBase;
+import jp.co.dnp.pssgw.payment.gw.service.paymodule.credit.caps.params.CapsResponseAuthory;
+import jp.co.dnp.pssgw.payment.gw.service.paymodule.credit.mpi.params.MpiResponseBase;
+
+import org.apache.commons.lang3.StringUtils;
+import org.hibernate.HibernateException;
+
+/**
+ * <p>
+ * 非対面取引クレジット決済ロジッククラス。
+ * </p>
+ *
+ * @author d317450
+ */
+public abstract class PaymentLogicWebDealCredit extends PaymentLogicWebCredit {
+
+    /** 受注番号接頭辞M1-. */
+    private static final String PREFIX_M1 = "M1-";
+
+    /** 受注番号接頭辞F1-. */
+    private static final String PREFIX_F1 = "F1-";
+
+    private static final String LIBM_ID = "0000";
+
+    /** ユーザID(制御項目). **/
+    private String userId = null;
+
+    /** ロガー. */
+    private PaymentLogger logger = PaymentLogger.getLogger(getClass());
+
+    /**
+     * ハイフン削除済カード番号.
+     * 非対面決済手段層では決済共通リクエストのカード番号は直接参照しない
+     */
+    private String editCardNo;
+
+    /**
+     * 通信ID.
+     */
+    private Long commId = null;
+
+    /**
+     * 決済共通リクエスト通信履歴.
+     */
+    private CommonRequestHistoryEntity commonRequestHistoryEntity = null;
+
+    /**
+     * GW取引処理開始時間の計測（開始）.
+     */
+    private Long start = null;
+
+    /**
+     * GW取引処理開始時間の計測（終了）.
+     */
+    private Long end = null;
+
+    /**
+     * <p>
+     * コンストラクタ。
+     * </p>
+     *
+     * @author d317450
+     *
+     * @param databaseSession データベースセッション
+     */
+    public PaymentLogicWebDealCredit(DatabaseSession databaseSession) {
+        super(databaseSession);
+    }
+
+    /**
+     * ユーザ。を取得します。
+     * @return ユーザ。
+     */
+    protected UserEntity getClientCompanyUser() {
+
+        // 管理サイト呼び出しで実行ユーザIDが指定されている場合、優先して取得する。
+        if (getUserEntity() == null) {
+            UserEntity userEntity = null;
+            UserDao userDao = new UserDao(getCommonSession());
+            if (PaymentValidators.NOT_EMPTY.validate(userId)) {
+                userEntity = userDao.findUserByClientCompanyUid(getClientCompanyUid(), userId);
+            } else {
+                userEntity = userDao.findUserByClientCompanyUid(getClientCompanyUid());
+            }
+
+            if (userEntity == null) {
+                throw new FatalException("userEntity is null");
+            }
+            setUserEntity(userEntity);
+        }
+        return getUserEntity();
+    }
+
+    /**
+     * ハイフン削除済カード番号を取得する。
+     *
+     * @return editCardNo
+     */
+    public String getEditCardNo() {
+        return editCardNo;
+    }
+
+    /**
+     * 通信IDを取得する。
+     * @return 通信ID
+     */
+    public long getCommId() {
+        if (commId == null) {
+            commId = PaymentLogicCreditCommons.generateCommId(getTenantSession());
+        }
+        return commId;
+    }
+
+    /**
+     * 決済共通リクエスト通信履歴.を取得します。
+     * @return 決済共通リクエスト通信履歴.
+     */
+    public CommonRequestHistoryEntity getCommonRequestHistoryEntity() {
+        return commonRequestHistoryEntity;
+    }
+
+    /**
+     * <p>
+     * 非対面クレジット決済共通ロジック。
+     * </p>
+     *
+     * @author d317450
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @return 決済共通レスポンス
+     */
+    @Override
+    public PaymentResponse execute(PaymentRequest paymentRequest) throws PaymentException {
+        PaymentResponse paymentResponse = new PaymentResponse();
+        boolean isGetTenantSession = false;
+        try {
+            try {
+                try {
+                    logger.info(START_LOGIC_MESSAGE + getClass().getSimpleName());
+
+                    // GW取引処理開始時間の計測（開始）
+                    start = System.currentTimeMillis();
+                    end = null;
+
+                    // 決済共通レスポンス情報（レスポンスの空文字初期化）の設定。
+                    initPaymentResponseEmpty(paymentResponse);
+
+                    // OL踏襲カード番号ハイフン削除編集
+                    String cardNo = paymentRequest.getValue(PaymentRequest.Keys.Credit.PAN);
+                    if (PaymentValidators.NOT_EMPTY.validate(cardNo)) {
+                        editCardNo = cardNo.replace("-", "");
+                    }
+
+                    // 管理サイト呼び出し用実行ユーザの設定
+                    userId =  paymentRequest.getValue(PaymentRequest.Keys.Secret.CREDIT_EXECUTE_USER);
+
+                    // リクエスト情報の入力チェック
+                    validateParam(paymentRequest);
+
+                    // 店舗情報の存在・状態チェック
+                    findStoreByShopIDAndCheck(paymentRequest);
+
+                    // テナントセッションの取得と通信履歴の出力
+                    commonRequestHistoryEntity = insertRequestHistoryWebDealCreditAndGetTenantSession(paymentRequest);
+
+                    isGetTenantSession = true;
+
+                    // ロジックコア実行
+                    executeLogic(paymentRequest, paymentResponse);
+                } catch (HibernateException he) {
+                    throw new PaymentException(getDbErrorCd(), he);
+                }
+            } catch (PaymentException pe) {
+                // トレースログ
+                logger.log(pe);
+
+                // エラーレスポンス
+                setErrorResponse(paymentResponse, pe.getErrorCode());
+            } finally {
+                logger.info(END_LOGIC_MESSAGE + getClass().getSimpleName());
+
+                // 決済共通レスポンス情報（必須項目）の設定
+                initPaymentResponse(paymentRequest, paymentResponse);
+
+                // 通信履歴の出力
+                if (isGetTenantSession) {
+                    insertResponseHistoryWebDealCredit(paymentRequest, paymentResponse, commonRequestHistoryEntity);
+                }
+            }
+        } catch (HibernateException he) {
+            // トレースログ
+            logger.log(new PaymentException(getDbErrorCd(), he));
+
+            // エラーレスポンス
+            setErrorResponse(paymentResponse, getDbErrorCd());
+
+            // 決済共通レスポンス情報（必須項目）の設定
+            initPaymentResponse(paymentRequest, paymentResponse);
+        }
+        return paymentResponse;
+    }
+
+    /**
+     * <p>
+     * クレジット決済ロジックコア。
+     * </p>
+     *
+     * @author d317450
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @param paymentResponse 決済共通レスポンス
+     * @throws PaymentException 決済サービス例外
+     */
+    protected abstract void executeLogic(PaymentRequest paymentRequest,
+        PaymentResponse paymentResponse) throws PaymentException;
+
+    /**
+     * <p>
+     * 決済共通レスポンス情報（レスポンスの空文字初期化）の設定。
+     * </p>
+     *
+     * @param paymentResponse 決済共通レスポンス
+     */
+    protected abstract void initPaymentResponseEmpty(PaymentResponse paymentResponse);
+
+    /**
+     * <p>
+     * 決済共通レスポンス情報（必須項目）の設定。
+     * </p>
+     *
+     * @author cc13611
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @param paymentResponse 決済共通レスポンス
+     */
+    protected abstract void initPaymentResponse(PaymentRequest paymentRequest,
+        PaymentResponse paymentResponse);
+
+    /**<p>
+     * DBエラーコードの取得。
+     * </p>
+     *
+     * @return DBエラーコード
+     */
+    protected abstract String getDbErrorCd();
+
+    /**
+     * <p>
+     * クーポンのレスポンスパラメータを付加する。
+     * </p>
+     *
+     * @author d317450
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @param paymentResponse 決済共通レスポンス
+     * @param cardNo カード番号
+     * @throws PaymentException エラー
+     */
+    protected void appendCouponResponse(PaymentRequest paymentRequest,
+        PaymentResponse paymentResponse, String cardNo) throws PaymentException {
+
+        if (!PaymentValidators.NOT_EMPTY.validate(cardNo)) {
+            return;
+        }
+
+        // レジクーポン出力チェックメソッドを呼ぶ
+        String amount = paymentRequest.getValue(PaymentRequest.Keys.Credit.AMOUNT);
+        // 端末識別番号に店舗IDをセット
+        if (!PaymentValidators.NOT_EMPTY.validate(amount)) {
+            amount = "0";
+        }
+
+        paymentRequest.putValue(PaymentRequest.Keys.Credit.TERMINALID,
+            paymentRequest.getValue(PaymentRequest.Keys.Credit.SHOPID));
+        String settlementInterlockingUniqueNo =
+            paymentRequest.getValue(PaymentRequest.Keys.Credit.SETTLEMENTINTERLOCKINGUNIQUENO);
+        CashRegisterCoupon.addCouponInfo(paymentRequest,
+            paymentResponse,
+            cardNo,
+            amount,
+            null,
+            settlementInterlockingUniqueNo,
+            getTenantSession());
+    }
+
+    /**
+     * <p>
+     * クーポンのレスポンスパラメータを付加する。
+     * </p>
+     *
+     * @author d317450
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @param paymentResponse 決済共通レスポンス
+     * @param holdingCardEntity 保持カード
+     * @throws PaymentException エラー
+     */
+    protected void appendCouponResponse(PaymentRequest paymentRequest,
+        PaymentResponse paymentResponse, HoldingCardEntity holdingCardEntity) throws PaymentException {
+
+        if (holdingCardEntity != null) {
+            appendCouponResponse(paymentRequest,
+                paymentResponse,
+                decryptPan(holdingCardEntity.getCardNoEncryption()));
+        }
+
+    }
+
+    /**
+     * <p>
+     * 受注番号の入力チェック。
+     * </p>
+     *
+     * @author cC19357
+     *
+     * @param orderId 受注番号
+     * @return チェック結果 チェックOK：true チェックNG:false
+     */
+    protected boolean validatePrefix(String orderId) {
+        String[] prefix = {PREFIX_M1, PREFIX_F1};
+        // 予約されている接頭辞が使われていないかチェック
+        for (int i = 0; i < prefix.length; i++) {
+            if (orderId.startsWith(prefix[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * <p>
+     * 操作可能チェック。
+     * </p>
+     *
+     * @author cC13611
+     *
+     * @param webDealEntity 非対面取引
+     * @throws PaymentException 操作可能チェックエラー
+     */
+    protected void checkOperationPossible(WebDealEntity webDealEntity) throws PaymentException {
+        // 操作可能フラグがFALSEの場合
+        if (!webDealEntity.isOperationPossibleFlg()) {
+            throw new PaymentException(PaymentErrorCode.Credit.OL_DLE01501);
+        }
+    }
+
+    /**
+     * <p>
+     * 保持カード有無のチェック。
+     * </p>
+     *
+     * @author cC19891
+     *
+     * @param webDealEntity 非対面取引
+     * @param errorCode エラーコード
+     * @throws PaymentException 操作可能チェックエラー
+     */
+    protected void checkHoldingInfoEmpty(WebDealEntity webDealEntity ,String errorCode) throws PaymentException {
+
+        //新規取引以外
+        if (webDealEntity != null){
+            // 保持カードが存在しない場合
+            if (webDealEntity.getHoldingCardEntity() == null) {
+                throw new PaymentException(errorCode);
+            }
+        }
+    }
+
+
+    /**
+     * <p>
+     * カード情報の更新。
+     * </p>
+     *
+     * @author cC13611
+     *
+     * @param keepCardEntity お預かりカード
+     */
+    protected void updateKeepCard(KeepCardEntity keepCardEntity) {
+        if (keepCardEntity == null) {
+            return;
+        }
+        try {
+            // トランザクションの開始
+            beginTenantTransaction();
+
+            // お預かりカードを取得する
+            KeepCardDao keepCardDao = new KeepCardDao(getTenantSession());
+            KeepCardEntity keepCardEntityLock = keepCardDao.getAndLock(KeepCardEntity.class,
+                keepCardEntity.getKeepCardUid());
+            Date now = DateUtility.getCurrentDate();
+            keepCardEntityLock.setCardModifiedDate(now);
+            keepCardEntityLock.setModifiedDate(now);
+            keepCardEntityLock.setModifyUserEntity(getClientCompanyUser());
+
+            keepCardDao.update(keepCardEntityLock);
+
+            commitTenantTransaction();
+        } finally {
+            rollbackTenantTransaction();
+        }
+    }
+
+    /**
+     * <p>
+     * CAPSモジュールの呼出し。
+     * </p>
+     *
+     * @param capsRequestAuthory CAPS接続モジュールリクエスト
+     * @param errCodeList エラーコード
+     *            errCode[0] 接続モジュールタイムアウトエラー
+     *            errCode[1] 接続モジュールエラー
+     * @return CAPS接続モジュールレスポンス
+     * @throws PaymentException
+     *             CAPS接続モジュールパラメータエラー例外、またはCAPS接続モジュールタイムアウト例外、またはCAPS接続モジュール例外
+     */
+    protected CapsResponseAuthory executeAuthory(CapsRequestAuthory capsRequestAuthory,
+        String[] errCodeList) throws PaymentException {
+
+        CapsResponseAuthory capsResponseAuthory = null;
+        boolean isError = false;
+        try {
+
+            // オーソリ(CAPS)
+            CapsClient capsClient = new CapsClient();
+
+            logger.info("executeAuthory commId: " + getCommId() + " request: " + CapsLog.createLog(capsRequestAuthory));
+
+            // オーソリを呼び出す
+            capsResponseAuthory = capsClient.authory(capsRequestAuthory);
+
+            logger.info("executeAuthory commId: " + getCommId() + " response: "
+                + CapsLog.createLog(capsResponseAuthory));
+
+            if (!capsResponseAuthory.isSuccess()) {
+                // エラーコード
+                isError = true;
+            }
+
+            return capsResponseAuthory;
+
+        } catch (CapsClientParameterException e) {
+            isError = true;
+            throw new PaymentException(e.getErrorCode(), e);
+        } catch (CapsClientTimeoutException e) {
+            isError = true;
+            throw new PaymentException(errCodeList[0], e);
+        } catch (CapsClientException e) {
+            isError = true;
+            throw new PaymentException(errCodeList[1], e);
+        } finally {
+            if (isError) {
+                // 通信履歴の出力（GW間-外部サービス送受信）
+                PaymentLogicCreditCommons.insertServiceCommErrorHis(capsRequestAuthory,
+                    capsResponseAuthory,
+                    getCommId(),
+                    getClientCompanyUser(),
+                    getCommonRequestHistoryEntity(),
+                    getTenantSession());
+            }
+        }
+    }
+
+    /**
+     * <p>
+     * 支払方法を取得。
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param payMode 支払区分
+     * @param installmentsTimes 分割回数
+     * @return 支払方法
+     */
+    protected String getPaymentType(Integer payMode, String installmentsTimes) {
+
+        StringBuilder sb = new StringBuilder();
+
+        Integer lump = CreditPaymentType.LUMP.getUid();
+        Integer bonusLump = CreditPaymentType.BONUS_LUMP.getUid();
+        Integer revolving = CreditPaymentType.REVOLVING.getUid();
+        Integer bonusComb = CreditPaymentType.BONUS_COMB.getUid();
+        Integer installMent = CreditPaymentType.INSTALLMENT.getUid();
+
+        // 一括、ボーナス一括、リボ払い
+        if (Integer.compare(lump, payMode) == 0 || Integer.compare(bonusLump,
+            payMode) == 0 || Integer.compare(revolving, payMode) == 0) {
+
+            sb.append("@");
+            sb.append(StringUtils.LF);
+            sb.append(StringUtils.repeat(StringUtils.SPACE, 80));
+
+            // ボーナス併用、分割
+        } else if (Integer.compare(bonusComb, payMode) == 0 || Integer.compare(installMent,
+            payMode) == 0) {
+
+            String installmentsTimesF = String.format("%2s", installmentsTimes)
+                .replace(' ', '0');
+
+            sb.append("A");
+            sb.append("00");
+            sb.append("C");
+            sb.append(installmentsTimesF);
+            sb.append("@");
+            sb.append(StringUtils.LF);
+            sb.append(StringUtils.repeat(StringUtils.SPACE, 74));
+
+        }
+        return sb.toString();
+    }
+
+    /**
+     * <p>
+     * EX接続の許可チェック。
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @throws PaymentException EX接続の許可チェックエラー
+     */
+    protected void checkExConPermission(PaymentRequest paymentRequest) throws PaymentException {
+        // 認証バイパス機能がON場合、本処理は実行しない
+        String authBypassFlg = paymentRequest.getValue(PaymentRequest.Keys.Secret.CREDIT_AUTH_BYPASS);
+        if (!PaymentConst.Common.FLG_ON.equals(authBypassFlg)) {
+            String exConVersion = getExConVersion();
+            // EX接続ヴァージョン無しの場合
+            if (exConVersion.equals(EX_CON_VER_NON)) {
+                throw new PaymentException(PaymentErrorCode.Credit.OL_SPE01001);
+            }
+        }
+    }
+
+    /**
+     * <p>
+     * 店舗ID、受注番号から生成された取引認証コード（IDENT）の認証を行う。
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @throws PaymentException 取引認証コードチェックエラー
+     */
+    protected void checkIdent(PaymentRequest paymentRequest) throws PaymentException {
+
+        // 認証バイパス機能がON場合、本処理は実行しない
+        String authBypassFlg = paymentRequest.getValue(PaymentRequest.Keys.Secret.CREDIT_AUTH_BYPASS);
+        if (!PaymentConst.Common.FLG_ON.equals(authBypassFlg)) {
+
+            // 取引認証コードの入力チェック
+            // 店舗IDの取得
+            String shopId = paymentRequest.getValue(PaymentRequest.Keys.Credit.SHOPID);
+            // 受注番号の取得
+            String orderId = paymentRequest.getValue(PaymentRequest.Keys.Credit.ORDERID);
+            // 取引証明コードの取得
+            String ident = paymentRequest.getValue(PaymentRequest.Keys.Credit.IDENT);
+            // EX接続パスワードの取得
+            String exPassWord = paymentRequest.getValue(PaymentRequest.Keys.Credit.EXPASSWORD);
+
+            // 認証コード生成クラスをインスタンス
+            CertificationCode certificationCode = new CertificationCode(shopId);
+
+            // 生成したハッシュ値と<決済共通リクエスト.取引証明コード>の値が異なる場合
+            if (!StringUtils.equals(ident, certificationCode.getIdent(orderId))) {
+                throw new PaymentException(PaymentErrorCode.Credit.OL_DLE00102);
+            }
+
+            // EX接続バージョン1.1の場合
+            // {非対面店舗設定.WebAPI用EX接続パスワード}と<決済共通リクエスト.EX接続パスワードの場合>の値が異なる場合
+            String exConVersion = getExConVersion();
+            if (exConVersion.equals(EX_CON_VER_1_1)) {
+                if (!StringUtils.equals(
+                    decryptStoreSafeNull(getWebStoreSettingEntity().getWebapiExConPassword()), exPassWord)) {
+                    throw new PaymentException(PaymentErrorCode.Credit.OL_SPE01002);
+                }
+            }
+        }
+    }
+
+    /**
+     * <p>
+     * EX接続の認証を行う。
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @throws PaymentException 決済サービス例外
+     */
+    protected void checkExConnection(PaymentRequest paymentRequest) throws PaymentException {
+
+        // 認証バイパス機能がON場合、本処理は実行しない
+        String authBypassFlg = paymentRequest.getValue(PaymentRequest.Keys.Secret.CREDIT_AUTH_BYPASS);
+        if (!PaymentConst.Common.FLG_ON.equals(authBypassFlg)) {
+
+            // EX接続パスワードの取得
+            String exPassWord = paymentRequest.getValue(PaymentRequest.Keys.Credit.EXPASSWORD);
+
+            // EX接続バージョン1.1の場合
+            // {非対面店舗設定.WebAPI用EX接続パスワード}と<決済共通リクエスト.EX接続パスワードの場合>の値が異なる場合
+            String exConVersion = getExConVersion();
+            if (exConVersion.equals(EX_CON_VER_1_1)) {
+                if (!decryptStoreSafeNull(getWebStoreSettingEntity().getWebapiExConPassword()).equals(exPassWord)) {
+                    throw new PaymentException(PaymentErrorCode.Credit.OL_SPE01002);
+                }
+            }
+        }
+    }
+
+    /**
+     * <p>
+     * エラー回数設定処理。
+     * </p>
+     *
+     * @param isErrorCountUp 次操作:false 次操作以外エラー:true
+     * @param webDealEntity 非対面取引
+     */
+    protected void setErrorCount(boolean isErrorCountUp,
+        WebDealEntity webDealEntity) {
+
+        // 次操作であるかにより、エラーカウントアップ
+        if (isErrorCountUp) {
+            Integer errorCount = webDealEntity.getErrorCount() + 1;
+            webDealEntity.setErrorCount(errorCount);
+            // 与信取引制限回数
+            ApplicationProperty appProperty = ApplicationConfig.getApplicationProperty();
+            String unavailableCountKey = ApplicationProperty.PSSGW_CORE_CREDIT_DEAL_AUTH_UNAVAILABLECOUNT;
+            int unavailableCount = appProperty.getIntValue(unavailableCountKey);
+            if (unavailableCount <= errorCount) {
+                webDealEntity.setOperationPossibleFlg(false);
+            }
+        }
+    }
+
+    /**
+     * <p>
+     * 与信エラー回数 警告値/制限値 超過エラー出力。
+     * </p>
+     *
+     * @param isAfterOperationPossible 次操作可能チェック後:true それ以外:false
+     * @param webDealEntity 非対面取引
+     * @param errorCodeWarningCount 非対面取引
+     * @param errorCodeUnavailableCount 非対面取引
+     */
+    protected void writeLogOverAuthErrorCount(boolean isAfterOperationPossible,
+        WebDealEntity webDealEntity, String errorCodeWarningCount, String errorCodeUnavailableCount) {
+
+        // 次操作後であるかによってエラーをログ出力
+        if (isAfterOperationPossible) {
+            Integer errorCount = webDealEntity.getErrorCount();
+
+            ApplicationProperty appProperty = ApplicationConfig.getApplicationProperty();
+
+            // 与信エラー回数警告値超過の場合
+            String warningCountKey = ApplicationProperty.PSSGW_CORE_CREDIT_DEAL_AUTH_WARNINGCOUNT;
+            int warningCount = appProperty.getIntValue(warningCountKey);
+            if (warningCount == errorCount) {
+                logger.log(errorCodeWarningCount);
+                return;
+            }
+
+            // 与信エラー回数制限値超過の場合
+            String unavailableCountKey = ApplicationProperty.PSSGW_CORE_CREDIT_DEAL_AUTH_UNAVAILABLECOUNT;
+            int unavailableCount = appProperty.getIntValue(unavailableCountKey);
+            if (unavailableCount == errorCount) {
+                logger.log(errorCodeUnavailableCount);
+                return;
+            }
+        }
+    }
+
+    /**
+     * <p>
+     * 取引履歴と取引のステータス更新。
+     * 全てのAPIで共通で更新している項目かつ正常系と異常系のどちらも更新しているもののみ
+     * 本メソッド内で更新項目として設定
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @param webDealEntity 非対面取引
+     * @param webDealHistoryEntity 非対面取引履歴
+     * @param webDealResultStatus 非対面取引結果状態
+     * @param dealType 取引種別
+     * @param dealOperationType 取引操作種別
+     * @param operateType 操作種別
+     * @param resultType 結果種別
+     * @param isErrorCountUp 次操作:false 次操作以外エラー:true
+     * @param errorCode エラーコード
+     */
+    protected void updateStatusToDealAndDealHistory(PaymentRequest paymentRequest,
+        WebDealEntity webDealEntity,
+        WebDealHistoryEntity webDealHistoryEntity,
+        WebDealResultStatus webDealResultStatus,
+        DealType dealType,
+        DealOperationType dealOperationType,
+        OperateType operateType,
+        boolean resultType,
+        boolean isErrorCountUp,
+        String errorCode) {
+
+        // エラー回数設定
+        setErrorCount(isErrorCountUp, webDealEntity);
+        // 非対面取引の更新
+        Date now = DateUtility.getCurrentDate();
+        String option1 = paymentRequest.getValue(PaymentRequest.Keys.Credit.OPTION1);
+        String option2 = paymentRequest.getValue(PaymentRequest.Keys.Credit.OPTION2);
+        String option3 = paymentRequest.getValue(PaymentRequest.Keys.Credit.OPTION3);
+        if (StringUtils.isNotEmpty(option1)) {
+            webDealEntity.setOption1(DBUtility.getSafeStringOfNull(option1,
+                PaymentValidators.Credit.OPTION1));
+        }
+        if (StringUtils.isNotEmpty(option2)) {
+            webDealEntity.setOption2(DBUtility.getSafeStringOfNull(option2,
+                PaymentValidators.Credit.OPTION2));
+        }
+        if (StringUtils.isNotEmpty(option3)) {
+            webDealEntity.setOption3(DBUtility.getSafeStringOfNull(option3,
+                PaymentValidators.Credit.OPTION3));
+        }
+        webDealEntity.setDealTypeUid(dealType.getUid());
+        webDealEntity.setDealOperationTypeUid(dealOperationType.getUid());
+        webDealEntity.setOperateTypeUid(operateType.getUid());
+        webDealEntity.setWebDealResultStatusUid(webDealResultStatus.getUid());
+        webDealEntity.setLastResultCd(errorCode);
+        webDealEntity.setResultType(resultType);
+        webDealEntity.setLockFlg(false);
+        webDealEntity.setInQueueFlg(false);
+        webDealEntity.setLastModifiedDate(now);
+        webDealEntity.setLastDealModifiedDate(now);
+        webDealEntity.setModifyUserEntity(getClientCompanyUser());
+        webDealEntity.setModifiedDate(now);
+
+        // 非対面取引履歴の登録
+        now = DateUtility.getCurrentDate();
+        webDealHistoryEntity.setResultCd(errorCode);
+        webDealHistoryEntity.setDealModifiedDate(now);
+        webDealHistoryEntity.setResultType(resultType);
+        webDealHistoryEntity.setProcessTime(getProcessTime());
+        webDealHistoryEntity.setDealTypeUid(dealType.getUid());
+        webDealHistoryEntity.setDealOperationTypeUid(dealOperationType.getUid());
+        webDealHistoryEntity.setOperateTypeUid(operateType.getUid());
+        webDealHistoryEntity.setWebDealResultStatusUid(webDealResultStatus.getUid());
+        webDealHistoryEntity.setWebDealEntity(webDealEntity);
+        webDealHistoryEntity.setRegisteredDate(now);
+        webDealHistoryEntity.setRegisterUserEntity(getClientCompanyUser());
+    }
+
+    /**
+     * <p>
+     * センター取引履歴とセンター取引のステータス更新。
+     * 全てのAPIで共通で更新している項目かつ正常系と異常系のどちらも更新しているもののみ
+     * 本メソッド内で更新項目として設定
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param webDealHistoryEntity 非対面取引履歴
+     * @param centerDealEntity センター取引
+     * @param centerDealHistoryEntity センター取引履歴
+     * @param centerDealStatus センター取引状態
+     * @param webDealResultStatus 非対面取引結果状態
+     * @param centerDealType センター取引種別
+     * @param capFileStatus 売上ファイル状態
+     * @param capFileExportStatus 売上ファイル送信状態
+     * @param centerProcTime センター処理時間
+     * @param dealResultType 取引結果種別
+     * @param errorCode エラーコード
+     */
+    protected void updateStatusToCenterAndCenterHistory(WebDealHistoryEntity webDealHistoryEntity,
+        CenterDealEntity centerDealEntity,
+        CenterDealHistoryEntity centerDealHistoryEntity,
+        CenterDealStatus centerDealStatus,
+        WebDealResultStatus webDealResultStatus,
+        CenterDealType centerDealType,
+        CapFileStatus capFileStatus,
+        CapFileExportStatus capFileExportStatus,
+        long centerProcTime,
+        boolean dealResultType,
+        String errorCode) {
+
+        // センタ取引の更新
+        Date now = DateUtility.getCurrentDate();
+        centerDealEntity.setCenterDealTypeUid(centerDealType.getUid());
+        centerDealEntity.setWebDealResultStatusUid(webDealResultStatus.getUid());
+        centerDealEntity.setLastErrorCd(errorCode);
+        centerDealEntity.setModifiedDate(now);
+        centerDealEntity.setModifyUserEntity(getClientCompanyUser());
+
+        // センタ取引履歴の登録
+        now = DateUtility.getCurrentDate();
+        centerDealHistoryEntity.setCenterDealTypeUid(centerDealType.getUid());
+        centerDealHistoryEntity.setCenterDealStatusUid(centerDealStatus.getUid());
+        centerDealHistoryEntity.setWebDealResultStatusUid(webDealResultStatus.getUid());
+        centerDealHistoryEntity.setCapFileStatusUid(capFileStatus.getUid());
+        centerDealHistoryEntity.setCapFileExportStatusUid(capFileExportStatus.getUid());
+        centerDealHistoryEntity.setErrorCd(errorCode);
+        centerDealHistoryEntity.setDealResultType(dealResultType);
+        centerDealHistoryEntity.setProcessTime(centerProcTime);
+        centerDealHistoryEntity.setWebDealHistoryEntity(webDealHistoryEntity);
+        centerDealHistoryEntity.setCenterDealEntity(centerDealEntity);
+        centerDealHistoryEntity.setRegisteredDate(now);
+        centerDealHistoryEntity.setRegisterUserEntity(getClientCompanyUser());
+        centerDealHistoryEntity.setModifiedDate(now);
+        centerDealHistoryEntity.setModifyUserEntity(getClientCompanyUser());
+    }
+
+    /**
+     * <p>
+     * カードネット拡張使用域の取得。
+     * </p>
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @return カードネット拡張使用域
+     */
+    protected String getJcnExpResrvArea(PaymentRequest paymentRequest) {
+
+        String cv = paymentRequest.getValue(PaymentRequest.Keys.Credit.CV);
+        String editCardNetArea = null;
+
+        if (PaymentValidators.NOT_EMPTY.validate(cv)) {
+            String lll = "012";
+            String tag = "A01";
+            String length = "006";
+
+            // LLL部(3) + タグ(3) + 長さ(3) + 端末入力可否(1) + 店員入力有無(1) + セキュリティコード(4)
+            editCardNetArea = lll + tag + length + "11";
+            editCardNetArea += StringFormatter.leftPad(cv, 4, "0");
+            // スペース(カードネット拡張使用域 124byte + 予備 60byte)
+            editCardNetArea = StringFormatter.rightPad(editCardNetArea, 184, " ");
+        }
+        return editCardNetArea;
+
+    }
+
+    /**
+     * <p>
+     * カードネット拡張使用域の取得。
+     * </p>
+     *
+     * @param response MPIレスポンスBase
+     * @param webDealEntity 非対面取引
+     * @return カードネット拡張使用域
+     */
+    protected String getJcnExpResrvArea(MpiResponseBase response,
+        WebDealEntity webDealEntity) {
+
+        // LLL3 + タグ3 + 長さ3 + MVN10 + TI28 + TS1 + CAVVA1 + CAVV28 + ECI2 + PAN19 + 予備6
+        String lll = "101";
+        String tag = "A03";
+        String length = "095";
+        StringBuffer editCardNetArea = new StringBuffer(lll);
+        editCardNetArea.append(tag);
+        editCardNetArea.append(length);
+        if (response != null) {
+            String mvn = StringFormatter.rightPad(
+                StringFormatter.nullToEmpty(response.getMsgVersionNo()), 10, StringUtils.SPACE);
+            String ti = StringFormatter.rightPad(
+                StringFormatter.nullToEmpty(response.getTransactionId()), 28, StringUtils.SPACE);
+            String ts = StringFormatter.rightPad(
+                StringFormatter.nullToEmpty(response.getAuthResult()), 1, StringUtils.SPACE);
+            String cavva = StringFormatter.rightPad(
+                StringFormatter.nullToEmpty(response.getCavva()), 1, StringUtils.SPACE);
+            String cavv = StringFormatter.rightPad(
+                StringFormatter.nullToEmpty(response.getCavv()), 28, StringUtils.SPACE);
+            String eci = StringFormatter.rightPad(
+                StringFormatter.nullToEmpty(response.getEci()), 2, StringUtils.SPACE);
+            String pan = StringFormatter.rightPad(decryptPan(webDealEntity.getHoldingCardEntity()
+                .getCardNoEncryption()),
+                19,
+                StringUtils.SPACE);
+            String sp6 = "      ";
+            String sp20 = "                    ";
+            editCardNetArea.append(mvn);
+            editCardNetArea.append(ti);
+            editCardNetArea.append(ts);
+            editCardNetArea.append(cavva);
+            editCardNetArea.append(cavv);
+            editCardNetArea.append(eci);
+            editCardNetArea.append(pan);
+            editCardNetArea.append(sp6);
+            editCardNetArea.append(sp20);
+        } else {
+            editCardNetArea.append(StringFormatter.rightPad(StringUtils.EMPTY, 115, StringUtils.SPACE));
+        }
+
+        // スペース(カードネット拡張使用域 124byte + 予備 60byte)
+        String editCardNetAreaString = StringFormatter.rightPad(editCardNetArea.toString(), 184, " ");
+        return editCardNetAreaString;
+
+    }
+
+    /**
+     * <p>
+     * 国内使用予約域の取得。
+     * </p>
+     *
+     * @author cC20040
+     *
+     * @param terminalId 端末識別番号
+     * @param terminalSerialNo 端末処理通番
+     * @param creditPaymentType 支払区分
+     * @param taxothers 税・その他
+     * @param cancelMode 取消／返品区分
+     * @param approveNo 承認番号
+     * @param slipNo 伝票番号
+     * @param paymentMethod 支払方法
+     * @return 国内使用予約域
+     * @throws PaymentException 決済サービス例外
+     */
+    protected String setLocalUsedResrvAreaCapsPrm(String terminalId,
+        String terminalSerialNo,
+        Integer creditPaymentType,
+        String taxothers,
+        String cancelMode,
+        String approveNo,
+        String slipNo,
+        String paymentMethod) throws PaymentException {
+
+        return CapsRequestBase.toLocalUsedResrvArea(getDNPCenterCode(), terminalId,
+            StringUtils.leftPad(StringUtils.right(terminalSerialNo, 5), 5, "0"),
+            String.valueOf(creditPaymentType), taxothers, cancelMode, approveNo, slipNo, paymentMethod);
+
+    }
+
+    /**
+     * <p>
+     * 注文番号生成。
+     * </p>
+     *
+     * @return 注文番号
+     */
+    protected String createLibM() {
+
+        // サービスIDをプロパティから取得
+        ApplicationProperty appProperty = ApplicationConfig.getApplicationProperty();
+        String serviceId = appProperty.getStringValue(ApplicationProperty.PSSGW_CORE_CREDIT_SERVICE_ID);
+
+        // 現在時刻を取得
+        Date now = DateUtility.getCurrentDate();
+
+        // 伝票番号を取得
+        String salesSlipNo = Long.toString(SequenceAccessorUtils.getLongNextSequence(getTenantSession(),
+            Sequence.SETLNO_FOR_ORDERNO));
+
+        // 0埋め
+        salesSlipNo = StringUtils.leftPad(salesSlipNo, 6, "0");
+
+        StringBuilder sb = new StringBuilder();
+        sb.append(serviceId);
+        sb.append(LIBM_ID);
+        sb.append(salesSlipNo);
+
+        sb.append(DateUtility.getHH(now));
+        sb.append(DateUtility.getYYYY(now).substring(3, 4));
+        sb.append(DateUtility.getMM(now));
+        sb.append(DateUtility.getDD(now));
+
+        return sb.toString();
+    }
+
+    /**
+     * <p>
+     * センターＩＤをapplication.propertiesファイルから取得する。
+     * </p>
+     *
+     * @return センターＩＤ
+     */
+    protected String getCenterCode() {
+
+        // センターＩＤをapplication.propertiesファイルから取得する
+        ApplicationProperty appProperty = ApplicationConfig.getApplicationProperty();
+        // センターコードをapplication.propertiesファイルから取得する
+        return appProperty.getStringValue(ApplicationProperty.PSSGW_CORE_CAPS_PARAM_DEST_CENTER_ID);
+
+    }
+
+    /**
+     * <p>
+     * 宛先センターＩＤをapplication.propertiesファイルから取得する。
+     * </p>
+     *
+     * @return 宛先センターＩＤ
+     */
+    protected String getDNPCenterCode() {
+
+        // 宛先センターＩＤをapplication.propertiesファイルから取得する
+        ApplicationProperty appProperty = ApplicationConfig.getApplicationProperty();
+        // 宛先センターコードをapplication.propertiesファイルから取得する
+        return appProperty.getStringValue(ApplicationProperty.PSSGW_CORE_CAPS_PARAM_FROM_CENTER_CODE);
+    }
+
+    /**
+     * テナントセッションの取得と通信履歴の出力（端末-GW間[要求]）.
+     * @param paymentRequest 決済共通リクエスト
+     * @param paymentRequest 決済共通リクエスト
+     * @return 共通リクエスト通信履歴
+     * @throws PaymentException 属性情報取得エラー
+     */
+    protected abstract CommonRequestHistoryEntity
+        insertRequestHistoryWebDealCreditAndGetTenantSession(PaymentRequest paymentRequest) throws PaymentException;
+
+    /**
+     * 通信履歴の出力（端末-GW間[応答]）.
+     * @param paymentRequest 決済共通リクエスト
+     * @param paymentResponse 決済共通レスポンス
+     * @param commonRequestHistoryEntity 共通リクエスト通信履歴
+     */
+    protected abstract void insertResponseHistoryWebDealCredit(
+        PaymentRequest paymentRequest,
+        PaymentResponse paymentResponse,
+        CommonRequestHistoryEntity commonRequestHistoryEntity);
+
+    /**<p>GW取引処理開始時間時間を取得。</p>
+     *
+     * @return GW取引処理開始時間時間
+     */
+    protected long getProcessTime() {
+        if (start == null) {
+            start = System.currentTimeMillis();
+        }
+        if (end == null) {
+            end = System.currentTimeMillis();
+        }
+
+        return end - start;
+
+    }
+
+    /**
+     * テナント背ションの取得と通信履歴の出力（端末-GW間[要求]）。
+     *
+     * @param paymentRequest 決済共通リクエスト情報
+     * @return 共通リクエスト通信履歴
+     * @throws PaymentException 例外
+     */
+    protected CommonRequestHistoryEntity insRequestHisAndGetTenantSession(PaymentRequest paymentRequest) throws PaymentException {
+
+        // 属性情報取得
+        TerminalDao terminalDao = new TerminalDao(getCommonSession());
+        List<Object[]> attrInfoList =
+            terminalDao.findRequestHistoryColumnByTerminalUid(getTerminalEntity().getTerminalUid());
+
+        String dptSelectItemName1 = null;
+        String dptSelectItemName2 = null;
+        String storeSelectItemName1 = null;
+        String storeSelectItemName2 = null;
+        String terminalSelectItemName1 = null;
+        String terminalSelectItemName2 = null;
+
+        if (attrInfoList != null && attrInfoList.size() == 1) {
+            Object[] attr = attrInfoList.get(0);
+            dptSelectItemName1 = (String) attr[3];
+            dptSelectItemName2 = (String) attr[4];
+            storeSelectItemName1 = (String) attr[5];
+            storeSelectItemName2 = (String) attr[6];
+            terminalSelectItemName1 = (String) attr[7];
+            terminalSelectItemName2 = (String) attr[8];
+        }
+
+        // Hibernateのテナントスキーマ用Session用契約企業UIDをセットする
+        setClientCompanyUid();
+
+        // 通信履歴の出力（端末-GW間[要求]）
+        logger.info("通信履歴の出力（端末-GW間[要求]）: commId=" + commId);
+        return PaymentLogicCreditCommons.insertRequestHistoryWeb(paymentRequest,
+            getCommId(),
+            getClientCompanyUid(),
+            getEditCardNo(),
+            dptSelectItemName1,
+            dptSelectItemName2,
+            storeSelectItemName1,
+            storeSelectItemName2,
+            terminalSelectItemName1,
+            terminalSelectItemName2,
+            getClientCompanyEntity().isPaymentLinkUseFlg(),
+            getTerminalEntity(),
+            getStoreEntity(),
+            getDepartmentEntity(),
+            getClientCompanyUser(),
+            getTenantSession());
+    }
+
+    /**
+     * <p>取引金額の入力チェック。</p>
+     *
+     * @param paymentRequest 決済共通リクエスト
+     * @param webDealEntity 非対面取引
+     * @param errorCd エラーコード
+     * @throws PaymentException 入力チェックエラー
+     */
+    protected void checkAmount(PaymentRequest paymentRequest, WebDealEntity webDealEntity, String errorCd)
+        throws PaymentException {
+
+        // 取引金額のデータ型チェック
+        String amount = paymentRequest.getValue(PaymentRequest.Keys.Credit.AMOUNT);
+        if (!PaymentValidators.Credit.AMOUNT.validate(amount)) {
+            throw new PaymentException(errorCd);
+        }
+
+        // 取引金額範囲内チェック
+        Integer amountInt = StringFormatter.toInteger(amount);
+        if (amountInt < 1 || webDealEntity.getDealAmount() <= amountInt) {
+            throw new PaymentException(errorCd);
+        }
+    }
+
+
+    /**
+     * <p>
+     * 与信後取引共通レスポンス設定
+     * 非対面取引のロック取得後に本処理が呼ばれる。
+     * </p>
+     *
+     * @param paymentResponse 決済共通レスポンス
+     * @param webDealEntity 非対面取引
+     * @param authType 与信タイプ
+     */
+    protected void setResponse(PaymentResponse paymentResponse,
+        WebDealEntity webDealEntity, String authType) {
+        // SALENUM：「非対面取引.最終伝票番号」
+        setPaymentResponse(paymentResponse,
+            PaymentResponse.Keys.Credit.WEB_SALENUM,
+            webDealEntity.getLastPaymentNo());
+
+        // LIDM(注文番号)：「非対面取引.最終注文番号」
+        setPaymentResponse(paymentResponse,
+            PaymentResponse.Keys.Credit.WEB_LIDM,
+            webDealEntity.getLastOrderNo());
+
+        // AUTHTYPE：「与信タイプ）」
+        setPaymentResponse(paymentResponse,
+            PaymentResponse.Keys.Credit.WEB_AUTHTYPE,
+            authType);
+    }
+
+}
+
+
 package jp.co.dnp.pssgw.payment.gw.service.paylogic.credit.impl;
 
 import java.util.Calendar;
