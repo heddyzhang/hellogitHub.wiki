@@ -1,5 +1,7 @@
 Javaを使用したクレジット取引を提供するサーバ開発
-
+与信後売上予約・与信即時売上（トークン）
+3-D登録確認（トークン）
+カード登録（トークン）
 package jp.co.dnp.test.pssgw.payment.inputcheck;
 
 import java.io.File;
