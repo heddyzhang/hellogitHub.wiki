@@ -1,3 +1,5 @@
+Javaを使用したクレジット取引を提供するサーバ開発
+
 package jp.co.dnp.test.pssgw.payment.inputcheck;
 
 import java.io.File;
