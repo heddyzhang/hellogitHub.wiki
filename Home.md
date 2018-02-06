@@ -1,3 +1,653 @@
+
+package jp.co.toshiba.cs.mainte.action;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Properties;
+
+import javax.annotation.Resource;
+import javax.servlet.ServletContext;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
+
+import jp.co.toshiba.cs.mainte.common.PropertyUtil;
+import jp.co.toshiba.cs.mainte.common.StringUtil;
+import jp.co.toshiba.cs.mainte.entity.ActivityEntity;
+import jp.co.toshiba.cs.mainte.entity.ActivityHistoryEntity;
+import jp.co.toshiba.cs.mainte.form.ActivityForm;
+import jp.co.toshiba.cs.mainte.service.ActivityService;
+import jp.co.toshiba.cs.mainte.service.AuthorityService;
+
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.seasar.struts.annotation.ActionForm;
+import org.seasar.struts.annotation.Execute;
+import org.seasar.struts.util.ResponseUtil;
+
+/**
+ * 活動登録アクション
+ */
+public class ActivityAction {
+
+    /** １ページに表示する件数 */
+    private int PAGE_COUNT;
+    private int PAGE_MAX;
+
+    @ActionForm
+    @Resource
+    protected ActivityForm activityForm;
+
+    @Resource
+    protected HttpServletRequest httpServletRequest;
+
+    @Resource
+    protected ActivityService activityService;
+
+    @Resource
+    protected AuthorityService authorityService;
+
+    public ActivityEntity activityList;
+
+    public ActivityHistoryEntity activityActivityInsert;
+
+    public List<ActivityHistoryEntity> activityActivityList;
+
+	/**
+	 * セッションの判定
+	 */
+	 public String session(HttpSession session) {
+		 //セッションの判定
+		 // 20171024 セッションの判定を強化（複数ブラウザ起動した場合にセッションがあるとみなされる）
+		 if ( session.isNew() || session.getAttribute("userName") == null || "".equals(session.getAttribute("userName"))) {
+			 //セッションが切れている
+			 session.invalidate();
+			 return "NG";
+		 } else {
+
+			 return "OK";
+		 }
+	 }
+
+	/**
+	 * 画面初期表示
+	 */
+	 @Execute(validator = false)
+	 public String index() {
+		 // エラーメッセージの初期化
+		 activityForm.errorMessage = "";
+		 activityForm.returnFlg = 0;
+
+		 //活動一覧の取得
+		 getTableActivity();
+
+		 //セッション情報の取得
+		HttpSession session = httpServletRequest.getSession();
+
+		 String sessionChk = session(session);
+
+		 //セッションの判定
+		 if ( sessionChk != null && sessionChk.equals("OK") ) {
+
+			 activityForm.userId = (String)session.getAttribute("userId");
+			 // ログインユーザの権限取得
+			 //try {
+				 //Properties property     = PropertyUtil.loadPropertyFile("application.properties");
+				 //String auth = property.getProperty("ACTIVITY");
+				 //activityForm.authActivityFlg = authorityService.getAuthority(activityForm.userId, auth);
+			//} catch (Exception e) {
+				//activityForm.errorMessage = e.toString();
+			//}
+
+			//画面操作ロールをFormのFlgへ代入
+			activityForm.insert03Flg = (String)session.getAttribute("insert03Flg");
+
+			//フォームへ活動一覧の代入
+			activityForm.tableActivityList = activityActivityList;
+
+			//商材項目表示フラグの取得
+			activityForm.comDispList = activityService.getComDispList();
+
+			return "/activity/activity.jsp";
+
+		}else{
+// 2017/10/19 17A_No85 Add<S>
+			// メールから呼び出されたとき
+			String userId= StringUtil.Nvl(httpServletRequest.getParameter("userId"),"");
+			String buildingId = StringUtil.Nvl(httpServletRequest.getParameter("buildingId"),"");
+			String nextForm = httpServletRequest.getServletPath().replace("/", "").replace(".do", "");
+			if(!userId.equals("")){
+				return "/login?userId=" + userId + "&key1Nm=buildingId&key1=" + buildingId + "&nextForm=" + nextForm;
+			}
+// 2017/10/19 17A_No85 Add<E>
+			//セッションが切れているのでログイン画面へ
+			return "/login/login.jsp";
+		}
+	 }
+
+	/**
+	* 更新処理
+	*/
+	@Execute(validator = false)
+	public String update() {
+
+		 //セッション情報の取得
+		HttpSession session = httpServletRequest.getSession();
+		String sessionChk = session(session);
+
+		//セッションの判定
+		if ( sessionChk != null && sessionChk.equals("OK") ) {
+			//フォームへ活動一覧の代入
+			activityActivityList = activityForm.tableActivityList;
+			for(int i = 0; i < activityForm.tableActivityList.size(); i++) {
+
+				ActivityHistoryEntity activityActivity = activityForm.tableActivityList.get(i);
+				if(activityActivity.creatKbn.equals("02")) {
+					if(activityActivity.deleteFlg){
+						try {
+// 2017/10/19 17A_No85 Chg<S>
+//							activityService.deleteActivity(activityActivity);
+							activityService.deleteActivity(activityActivity, activityForm.userId);
+// 2017/10/19 17A_No85 Chg<E>
+						} catch (Exception e) {
+							activityForm.errorMessage = e.getMessage();
+						}
+					} else {
+						try {
+							activityService.changeActivity(activityActivity, activityForm.userId);
+						} catch (Exception e) {
+							activityForm.errorMessage = e.getMessage();
+						}
+					}
+				}
+			}
+
+			//活動一覧の取得
+			getTableActivity();
+			activityForm.tableActivityList = activityActivityList;
+
+			//商材項目表示フラグの取得
+			activityForm.comDispList = activityService.getComDispList();
+
+			return "/activity/activity.jsp";
+		}else{
+			//セッションが切れているのでログイン画面へ
+			return "/login/login.jsp";
+		}
+	}
+
+	/**
+	* 登録処理
+	*/
+	@Execute(validator = false)
+	public String insert() {
+
+		 //セッション情報の取得
+		HttpSession session = httpServletRequest.getSession();
+		String sessionChk = session(session);
+
+		//セッションの判定
+		if ( sessionChk != null && sessionChk.equals("OK") ) {
+			//入力した値を代入する
+			ActivityHistoryEntity activityActivityInsert = new ActivityHistoryEntity();
+			activityActivityInsert.subject = activityForm.insertSubject;
+			activityActivityInsert.responsible = activityForm.insertResponsible;
+			activityActivityInsert.from = activityForm.insertFrom;
+			activityActivityInsert.to = activityForm.insertTo;
+			activityActivityInsert.overView = activityForm.insertOverView;
+			activityActivityInsert.buildingId = activityForm.buildingId;
+			//値を登録する
+			try {
+				activityService.insertActivity(activityActivityInsert, activityForm.userId);
+			} catch (Exception e) {
+				activityForm.errorMessage = e.getMessage();
+			}
+			//活動一覧の取得
+			getTableActivity();
+			activityForm.tableActivityList = activityActivityList;
+
+			//商材項目表示フラグの取得
+			activityForm.comDispList = activityService.getComDispList();
+
+			return "/activity/activity.jsp";
+		}else{
+			//セッションが切れているのでログイン画面へ
+			return "/login/login.jsp";
+		}
+	}
+
+	 /**活動一覧の取得*/
+	private void getTableActivity() {
+		try {
+			// 1ページごとの件数と、最大件数をプロパティファイルより取得
+			try {
+				Properties property     = PropertyUtil.loadPropertyFile("application.properties");
+				PAGE_COUNT = Integer.parseInt(property.getProperty("COUNT_PAGE"));
+				PAGE_MAX = Integer.parseInt(property.getProperty("COUNT_MAX"));
+			} catch (Exception e) {
+				activityForm.errorMessage = e.toString();
+			}
+			//建物情報の取得
+			activityList = activityService.buildingInfo(activityForm.buildingId);
+
+			//活動一覧の取得
+			activityActivityList = new ArrayList<ActivityHistoryEntity>();
+			List<ActivityHistoryEntity> list = activityService.activityList(PAGE_MAX, activityForm.buildingId);
+
+			if(list.size() > 0){
+				int dataMax = list.size(); //最終ページのMAX件数
+
+				// 500件を越えたら、警告を表示して、500件までを一覧作成する。
+				if(dataMax > PAGE_MAX){
+					activityForm.errorMessage = "検索結果が" + PAGE_MAX + "件を越えています。";
+					dataMax = PAGE_MAX;
+				}
+
+				//総件数取得
+				activityForm.totalCountA = dataMax;
+
+				// 総ページ数
+				activityForm.totalPageCntA = ((dataMax / PAGE_COUNT) + (dataMax % PAGE_COUNT > 0 ? 1 : 0));
+				// ページング処理（リンクのための文字列作成
+				if(activityForm.totalCountA > PAGE_COUNT){
+					activityForm.pageLinkA = makePagingLink(activityForm.currentPageA, activityForm.totalPageCntA);
+				}
+
+				// 現在ページ分のデータを作成
+				int initIdx = ((activityForm.currentPageA -1) * PAGE_COUNT) + 1;  // 一覧開始件数
+				int endIdx  = (activityForm.currentPageA * PAGE_COUNT > dataMax ? dataMax : activityForm.currentPageA * PAGE_COUNT);  // 一覧終了件数
+
+				int cnt =0;
+				for(int i = initIdx; i <= endIdx; i++ ){
+					activityActivityList.add(cnt, list.get(i-1));
+					if(activityForm.updateButton == 0){
+						if(list.get(i-1).creatKbn != null &&list.get(i-1).creatKbn.equals("02")){
+							activityForm.updateButton = 1;
+						}
+					}
+					cnt++;
+				}
+
+				if(list.size() < 5){
+					for(int i = list.size(); i < 5; i++){
+						ActivityHistoryEntity tmpEmpty = new ActivityHistoryEntity();
+						tmpEmpty.buildingId = "";
+						tmpEmpty.creatKbn = "　";
+						tmpEmpty.subject = "";
+						tmpEmpty.responsible = "";
+						tmpEmpty.from = "";
+						tmpEmpty.overView = "";
+						activityActivityList.add(tmpEmpty);
+					}
+				}
+
+			}
+		} catch (Exception e) {
+			activityForm.errorMessage = e.getMessage();
+		}
+
+		//フォームへ建物情報の代入
+		activityForm.buildingName = activityList.buildingName;
+		activityForm.address = activityList.address;
+		activityForm.elevator = activityList.elevator;
+		activityForm.airConditioning = activityList.airConditioning;
+		activityForm.powerSupply = activityList.powerSupply;
+		activityForm.illumination = activityList.illumination;
+		activityForm.ems = activityList.ems; // 2017/08/17 Add
+		activityForm.other = activityList.other;
+		// 2016/07/11 商材項目追加対応追加 Start
+		activityForm.com1 = activityList.com1;
+		activityForm.com2 = activityList.com2;
+		activityForm.com3 = activityList.com3;
+		activityForm.com4 = activityList.com4;
+		activityForm.com5 = activityList.com5;
+		activityForm.com6 = activityList.com6;
+		activityForm.com7 = activityList.com7;
+		activityForm.com8 = activityList.com8;
+		activityForm.com9 = activityList.com9;
+		activityForm.com10 = activityList.com10;
+		// 2017/08/23 ターゲットリスト項目 追加 Start
+		activityForm.targetCount = activityList.targetCount;
+		activityForm.targetList = activityList.targetList;
+		// 2017/08/23 ターゲットリスト項目 追加 End
+
+		//登録フォームの初期化
+		activityForm.insertSubject = "";
+		activityForm.insertResponsible = "";
+		activityForm.insertFrom = "";
+		activityForm.insertTo = "";
+		activityForm.insertOverView = "";
+	}
+
+	/**
+	* ページリンク文字列(HTML)を返す
+	* @param currentPageNo カレントのページ番号
+	* @param pageNum 総ページ数
+	* @return ページリンク文字列
+	*/
+	private String makePagingLink(int currentPageNo, int pageNum) {
+
+		// ページリンクタグの配列
+		String[] links = new String[pageNum+2];
+
+		// 「前ページ」対応
+		if(currentPageNo != 1){
+			links[0] = "<ul class='pagination pagination-sm'>" +"\n";
+			links[0] = links[0] + "<li class='page-item'>" +"\n";
+			links[0] = links[0] + String.format("<a class='page-link' href='javascript:func_paging(%d)' aria-label='Previous'>", currentPageNo-1) +"\n";
+			links[0] = links[0] + "        <span aria-hidden='true'>&laquo;</span>" +"\n";
+			links[0] = links[0] + "        <span class='sr-only'>Previous</span>" +"\n";
+			links[0] = links[0] + "</a>" +"\n";
+			links[0] = links[0] + "</li>" +"\n";
+		}else{
+			links[0] = "<ul class='pagination pagination-sm'>" +"\n";
+			links[0] = links[0] + "<li class='page-item disabled'>" +"\n";
+			links[0] = links[0] + "<a class='page-link' href='#' aria-label='Previous'>" +"\n";
+			links[0] = links[0] + "        <span aria-hidden='true'>&laquo;</span>" +"\n";
+			links[0] = links[0] + "        <span class='sr-only'>Previous</span>" +"\n";
+			links[0] = links[0] + "</a>";
+			links[0] = links[0] + "</li>";
+		}
+
+		// 配列にアンカー文字列を作成
+		for( int i=1; i<=pageNum; i++ ) {
+			if( i==currentPageNo ) {
+				links[i] = "<li class='page-item active'>" +"\n";
+				links[i] = links[i] + String.format("<a class='page-link' href='#'>%d <span class='sr-only'>(current)</span></a>", currentPageNo) +"\n";
+				links[i] = links[i] + "</li>" +"\n";
+			} else {
+				links[i] = String.format("<li class='page-item'><a class='page-link' href='javascript:func_paging(%d)'>%d</a></li>", i, i) +"\n";
+			}
+		}
+
+		// 「次ページ」対応
+		if(currentPageNo != pageNum){
+			links[pageNum+1] = "<li class='page-item'>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + String.format("<a class='page-link' href='javascript:func_paging(%d)' aria-label='Next'>", currentPageNo+1) +"\n";
+			links[pageNum+1] = links[pageNum+1] + "        <span aria-hidden='true'>&raquo;</span>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "        <span class='sr-only'>Next</span>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "</a>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "</li>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "</ul>" +"\n";
+		}else{
+			links[pageNum+1] = "<li class='page-item disabled'>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "<a class='page-link' href='#' aria-label='Next'>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "        <span aria-hidden='true'>&raquo;</span>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "        <span class='sr-only'>Next</span>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "</a>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "</li>" +"\n";
+			links[pageNum+1] = links[pageNum+1] + "</ul>" +"\n";
+		}
+		return implode(" ", links);
+	}
+
+	/**
+	* 配列要素を文字列により連結する
+	* @param delimiter 連結文字列
+	* @param pieces 連結したい文字列の配列。
+	* @return すべての配列要素の順序を変えずに、各要素間に引数の文字をはさんで 1 つの文字列にして返します。
+	*/
+	private static String implode(String delimiter, String[] pieces) {
+		StringBuffer buf = new StringBuffer();
+		for( int i=0; ; i++ ) {
+			buf.append(pieces[i]);
+			if( i == pieces.length -1 ) {
+				break;
+			}
+			buf.append(delimiter);
+		}
+		return buf.toString();
+	}
+
+	/**
+	 *  Excelファイルダウンロード（活動履歴）<br>
+	 *  流用元：TKMNNL226Excl
+	 *  @return view()
+	 *  @throws exception
+	 */
+	@Execute(validator = false)
+	public String excelFileDownloadActivity() throws Exception{
+
+        // 各種基準Index
+        int workerRowIdx           = 2;
+        int templateRowIdx         = 2; // データ部は全て3行目のフォーマットを使用
+
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy/MM/dd");
+
+		try{
+			//データ取得
+			List<ActivityHistoryEntity> excelDataList = new ArrayList<ActivityHistoryEntity>();
+			String buildingId = activityForm.buildingId;
+
+			// 1ページごとの件数と、最大件数をプロパティファイルより取得
+			try {
+				Properties property     = PropertyUtil.loadPropertyFile("application.properties");
+				PAGE_COUNT = Integer.parseInt(property.getProperty("COUNT_PAGE"));
+				PAGE_MAX = Integer.parseInt(property.getProperty("COUNT_MAX"));
+			} catch (Exception e) {
+				activityForm.errorMessage = e.toString();
+			}
+
+			excelDataList = (activityService.activityList(PAGE_MAX,buildingId));
+
+			//データがなかったらエラー表示
+			if(excelDataList==null || excelDataList.size()==0){
+				return null;
+			}
+
+			FileInputStream is = null;
+			Workbook wbf = null;
+
+            try{
+				//テンプレートファイル読込
+				String filePath = "";
+				String fileName = "ActivityList.xlsx";
+				ServletContext application = httpServletRequest.getSession().getServletContext();
+				filePath = application.getRealPath("/WEB-INF/data/" + fileName);
+
+				File f = new File(filePath);
+				if(!f.exists()){ //ファイルやディレクトリがあるか調べる
+					throw new FileNotFoundException();
+				}
+
+				is = new FileInputStream(filePath);
+				wbf = WorkbookFactory.create(is);
+
+				//データテンプレートの確認
+				Sheet sheetTo = wbf.getSheet("活動一覧");
+
+				Row originalRow = sheetTo.getRow(templateRowIdx);
+				//データ出力開始////////////////////////////////
+				//対象建物データのセット
+
+				Row rowBuilding = sheetTo.getRow(workerRowIdx);
+				if(rowBuilding == null){
+					rowBuilding = sheetTo.createRow(workerRowIdx);
+				}
+
+				this.setCellvalue(activityForm.buildingName,   rowBuilding ,0,originalRow); //建物名
+				this.setCellvalue(activityForm.address,        rowBuilding ,1,originalRow); //住所
+
+				//活動一覧部分のセット
+				for(ActivityHistoryEntity data : excelDataList){
+				//開始行設定
+					Row rowDetail = sheetTo.getRow(workerRowIdx);
+					if(rowDetail == null){
+					rowDetail = sheetTo.createRow(workerRowIdx);
+					}
+
+					// 出力
+// 2017/10/11 列移動(S) yanagi
+//					this.setCellvalue(data.comName,              rowDetail, 2,  originalRow);  //登録先
+//					this.setCellvalue(data.subject,              rowDetail, 3,  originalRow);  //件名
+//					this.setCellvalue(data.responsible,          rowDetail, 4,  originalRow);  //担当者
+//					// 2017/08/17 開始時期→活動日、終了時期は削除 Mod(s)
+//					//this.setCellvalue(data.fromTo,              rowDetail, 5,  originalRow);  //対応時期
+//					this.setCellvalue(data.from,                 rowDetail, 5,  originalRow);  //活動日
+//					// 2017/08/17 開始時期→活動日、終了時期は削除 Mod(e)
+//					this.setCellvalue(data.overView,             rowDetail, 6,  originalRow);  //概要→メモ 2016/10/06変更
+//					// 2017/03/21 ダウンロード項目追加 Add Start
+//					//this.setCellvalue(data.hopeFlg,              rowDetail, 7,  originalRow);  //脈有無
+//					//this.setCellvalue(data.tabOverView,          rowDetail, 8,  originalRow);  //概要
+//					this.setCellvalue(data.updateId,             rowDetail, 7,  originalRow);  //活動更新者
+//					this.setCellvalue(sdf.format(data.updateDate), rowDetail, 8,  originalRow);  //活動更新日
+//					// 2017/03/21 ダウンロード項目追加 Add End
+					this.setCellvalue(data.subject, rowDetail, 2, originalRow);  //件名
+					this.setCellvalue(data.responsible, rowDetail, 3, originalRow);  //担当者
+					// 2018/02/05 17BeCRM_No16 活動一覧ダウンロードの見直し対応 Chou Mod<s>
+					this.setCellvalue(toDate(data.from), rowDetail, 4, originalRow);  //活動日
+					// 2018/02/05 17BeCRM_No16 活動一覧ダウンロードの見直し対応 Chou Mod<e>
+					this.setCellvalue(data.overView, rowDetail, 5, originalRow);  //メモ
+					this.setCellvalue(data.comName, rowDetail, 6, originalRow);  //登録先
+					this.setCellvalue(data.updateId, rowDetail, 7, originalRow);  //活動更新者
+					// 2018/02/05 17BeCRM_No16 活動一覧ダウンロードの見直し対応 Chou Mod<s>
+					this.setCellvalue(data.updateDate, rowDetail, 8, originalRow);  //活動更新日
+					// 2018/02/05 17BeCRM_No16 活動一覧ダウンロードの見直し対応 Chou Mod<e>
+// 2017/10/11 列移動(E) yanagi
+
+					workerRowIdx++;
+				}
+
+				//EXCELダウンロード
+				ResponseUtil.getResponse().setContentType("application/vnd.ms-excel");
+				ResponseUtil.getResponse().setHeader("Content-Disposition","attachment;filename=" + new String(fileName.getBytes("Shift_JIS"), "ISO8859_1" ));
+
+				try{
+					wbf.write(ResponseUtil.getResponse().getOutputStream());
+				}catch (IOException e) {
+					e.printStackTrace();
+					ResponseUtil.getResponse().reset();
+					ResponseUtil.getResponse().setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+					System.out.println("EXCELデータの取込に失敗しました。");
+				}
+
+			}catch(FileNotFoundException e){
+				e.printStackTrace();
+				ResponseUtil.getResponse().reset();
+				ResponseUtil.getResponse().setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+				System.out.println("データファイルが存在しませんでした。");
+
+			}catch(IOException e){
+				e.printStackTrace();
+				ResponseUtil.getResponse().reset();
+				ResponseUtil.getResponse().setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+				System.out.println("EXCELデータの取込に失敗しました。");
+
+			}finally{
+				try {
+					if (is != null) {
+						is.close();
+					}
+					wbf.close();
+				} catch (IOException e) {
+					throw e;
+				}
+			}
+
+		}catch(Exception e){
+			e.printStackTrace();
+			ResponseUtil.getResponse().reset();
+			ResponseUtil.getResponse().setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+			System.out.println(e.getLocalizedMessage());
+			System.out.println("処理が失敗しました。");
+		}
+
+		return null;
+
+	}
+
+	/**
+	 * セルに値をセットする（文字列）
+	 * @param value
+	 * @param dataRow
+	 * @param cellNo
+	 * @return
+	 */
+	private Cell setCellvalue(String value, Row dataRow, int cellNo, Row origin){
+		if (dataRow == null){
+			return null;
+		}
+		Cell dataCell = dataRow.getCell((short)cellNo);
+		if (dataCell == null){
+			dataCell = dataRow.createCell((short)cellNo);
+		}
+		//dataCell.setEncoding(HSSFCell.ENCODING_UTF_16);
+		//dataCell.setCellType(Cell.CELL_TYPE_STRING);
+
+		// テンプレート行の同一列の書式をコピー
+		dataCell.setCellType(origin.getCell(cellNo).getCellType());
+		dataCell.setCellStyle(origin.getCell(cellNo).getCellStyle());
+
+		// 値を設定
+		dataCell.setCellValue(value);
+		return dataCell;
+	}
+
+	// 2018/02/05 17BeCRM_No16 活動一覧ダウンロードの見直し対応 Chou Add<s>
+	/**
+	 * セルに値をセットする（文字列）
+	 * @param value
+	 * @param dataRow
+	 * @param cellNo
+	 * @return
+	 */
+	private Cell setCellvalue(Date value, Row dataRow, int cellNo, Row origin){
+		if (dataRow == null){
+			return null;
+		}
+		Cell dataCell = dataRow.getCell((short)cellNo);
+		if (dataCell == null){
+			dataCell = dataRow.createCell((short)cellNo);
+		}
+		//dataCell.setEncoding(HSSFCell.ENCODING_UTF_16);
+		//dataCell.setCellType(Cell.CELL_TYPE_STRING);
+
+		// テンプレート行の同一列の書式をコピー
+		dataCell.setCellType(origin.getCell(cellNo).getCellType());
+		dataCell.setCellStyle(origin.getCell(cellNo).getCellStyle());
+
+		// 値を設定
+		if (value == null) {
+			dataCell.setCellValue("");
+		} else {
+			dataCell.setCellValue(value);
+		}
+
+		return dataCell;
+	}
+
+	/**
+	 * 日付文字列"yyyy/MM/dd"をjava.util.Date型へ変換します。
+	 * @param str 変換対象の文字列
+	 * @return 変換後のjava.util.Dateオブジェクト
+	 */
+	public static Date toDate(String str) {
+
+		try {
+			SimpleDateFormat formatter = new SimpleDateFormat("yyyy/MM/dd");
+
+			Date date = formatter.parse(str);
+
+			return date;
+		} catch (ParseException e) {
+			return null;
+		}
+
+	}
+
+	// 2018/02/05 17BeCRM_No16 活動一覧ダウンロードの見直し対応 Chou Add<e>
+}
+
 active.jsp<!DOCTYPE html>
 <html lang="en">
 	<head>
