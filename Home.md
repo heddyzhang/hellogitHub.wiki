@@ -3,3 +3,5 @@ div.table-responsive 响应式表格 响应式滚动条
 table.table-striped 隔行换色
 
 form
+div.form-group 两个相邻form-group之间会换行并有间距
+input.form-control
