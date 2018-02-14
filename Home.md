@@ -10,11 +10,15 @@ div.form-inline
 对所有子元素的form-control其影响排成一行
 
 id="activity_${buildingListTarget.buildingId}"
+
+onBuildingTableClickに追加
+f.buildingName.value = buildingName;
 window.opener.onBuildingTableClick(f.buildingId.value, "");
 
 window.opener.funcRefActivity(f.buildingId.value);
 		function funcRefActivity(buildingId){
 			if(buildingId!= ""){
+
 				var select = $(':hidden[name="selectList"]').val();
 				document.getElementById("activity_" + buildingId).innerText = json[0].updateDate;
 			}
