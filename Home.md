@@ -8,3 +8,5 @@ input.form-control
 
 div.form-inline
 对所有子元素的form-control其影响排成一行
+
+document.getElementById("activity_" + select).innerText = json[0].updateDate;
