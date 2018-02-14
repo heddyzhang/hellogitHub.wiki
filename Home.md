@@ -9,4 +9,13 @@ input.form-control
 div.form-inline
 对所有子元素的form-control其影响排成一行
 
-document.getElementById("activity_" + select).innerText = json[0].updateDate;
+id="activity_${buildingListTarget.buildingId}"
+window.opener.onBuildingTableClick(f.buildingId.value, "");
+
+window.opener.funcRefActivity(f.buildingId.value);
+		function funcRefActivity(buildingId){
+			if(buildingId!= ""){
+				var select = $(':hidden[name="selectList"]').val();
+				document.getElementById("activity_" + buildingId).innerText = json[0].updateDate;
+			}
+		}
