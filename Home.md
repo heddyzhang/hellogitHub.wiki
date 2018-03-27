@@ -71,3 +71,12 @@ String.format("<a href='javascript:tomailhistory(%s,%d)'>", datatime,i);
 <span id="a1"></span><span id="a2"></span>mail text
 </body>
 </html>
+    	String input = "one";
+
+    	String[] arr = input.split(",");
+    	List<> aa = new ArrayList();
+    	for (String s : arr) {
+    	    enntity = service.getuerlist(s);
+    	    aa.add(enntity)
+    	}
+form.userlst = aa;
