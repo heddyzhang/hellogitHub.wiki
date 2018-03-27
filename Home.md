@@ -25,7 +25,7 @@ String.format("<a href='javascript:tomailhistory(%s,%d)'>", datatime,i);
             {
                 $('.userlist :checkbox').click(function(){
                     var result="";
-                    $('#asd').text("");
+                    $('#a1').html("");
                     $(".userlist :checkbox:checked").each(function(){
                         var $user = $(this).next();
                         result+=$user.text()+',';
@@ -33,22 +33,41 @@ String.format("<a href='javascript:tomailhistory(%s,%d)'>", datatime,i);
 
                     if(result!=""){
                         result=result.substring(0,result.lastIndexOf(','));
+                        result+= "<BR>";
                     }
-                    $('#asd').text(result);
+                    $('#a1').html(result);
                    // var $value=$(this).next();
                    // alert($value.text());
                 });
             }
         );
+        function test(){
+            var result="";
+            $('#a2').text("");
+            $(".userlist2 :checkbox:checked").each(function(){
+                var $user = $(this).next();
+                result+=$user.text()+',';
+            });
+
+            if(result!=""){
+                result=result.substring(0,result.lastIndexOf(','));
+            }
+            $('#a2').text(result);
+            // var $value=$(this).next();
+            // alert($value.text());
+        }
     </script>
 </head>
 <body>
 <div class="userlist">
     <input id="58" type="checkbox" name="58" />bumen1:<span>aa sir</span><br>
-    <input id="59" type="checkbox" name="59" />bumen2:<span>bb sir </span><br>
-    <input id="60" type="checkbox" name="59" />bumen3:<span>bb sir</span>
+    <input id="59" type="checkbox" name="59" />bumen2:<span>bb sir</span><br>
+    <input id="60" type="checkbox" name="59" />bumen3:<span>cc sir</span>
 </div>
-
-<div id="asd"></div>
+<div class="userlist2">
+    <input id="8" type="checkbox" name="58" onclick = "test()"/>bumen3:<span>dd sir</span><br>
+    <input id="9" type="checkbox" name="59" onclick = "test()"/>bumen4:<span>ee sir</span><br>
+</div>
+<span id="a1"></span><span id="a2"></span>mail text
 </body>
 </html>
