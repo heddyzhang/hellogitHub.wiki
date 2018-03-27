@@ -13,3 +13,42 @@ div.form-inline
 form-groupにrowクラスを同様の機能が付与されます。なのでrowクラスを別途記述する必要はありません
 
 String.format("<a href='javascript:tomailhistory(%s,%d)'>", datatime,i);
+
+<!DOCTYPE html>
+<html>
+<head>
+    <script language='javascript' src='http://ajax.googleapis.com/ajax/libs/jquery/1/jquery.min.js'></script>
+    <script language='javascript' type='text/javascript'>
+
+        $(document).ready(
+            function()
+            {
+                $('.userlist :checkbox').click(function(){
+                    var result="";
+                    $('#asd').text("");
+                    $(".userlist :checkbox:checked").each(function(){
+                        var $user = $(this).next();
+                        result+=$user.text()+',';
+                    });
+
+                    if(result!=""){
+                        result=result.substring(0,result.lastIndexOf(','));
+                    }
+                    $('#asd').text(result);
+                   // var $value=$(this).next();
+                   // alert($value.text());
+                });
+            }
+        );
+    </script>
+</head>
+<body>
+<div class="userlist">
+    <input id="58" type="checkbox" name="58" />bumen1:<span>aa sir</span><br>
+    <input id="59" type="checkbox" name="59" />bumen2:<span>bb sir </span><br>
+    <input id="60" type="checkbox" name="59" />bumen3:<span>bb sir</span>
+</div>
+
+<div id="asd"></div>
+</body>
+</html>
