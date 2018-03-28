@@ -12,7 +12,7 @@ div.form-inline
 
 form-groupにrowクラスを同様の機能が付与されます。なのでrowクラスを別途記述する必要はありません
 
-String.format("<a href='javascript:tomailhistory(%s,%d)'>", datatime,i);
+
 NVL( (SELECT MAX(CMD_COMMODITY_SEQ) FROM CSS_T_COMMODITY WHERE CMD_BUILDING_ID = ?) , 0) + 1 \n"
 <!DOCTYPE html>
 <html>
