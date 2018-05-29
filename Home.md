@@ -81,5 +81,17 @@ NVL( (SELECT MAX(CMD_COMMODITY_SEQ) FROM CSS_T_COMMODITY WHERE CMD_BUILDING_ID =
     	}
 form.userlst = aa;
 
-'SELECT CHBN, SBNKG, KOBN, PTN_CODE FROM 327 a INNER JOIN (SELECT CHBN, SBNKG, KOBN, MAX(REVISION) REVISION FROM 327 GROUP BY CHBN, SBNKG, KOBN) b
-'WHERE a.CHBN = b.CHBN AND a.SBNKG = b.SBNKG AND a.KOBN = b.KOBN AND a.REVISION = b.REVISION WHERE t_COND GROUP BY CHBN, SBNKG, KOBN, PTN_CODE
+Public Sub setPtnCode(strPtnCode As String)
+    Dim selectedIndex As Integer
+    Dim i As Integer
+    
+    For i = 1 To ptnCodeList.Count
+       If ptnCodeList(i) = strPtnCode Then
+          selectedIndex = i
+          Exit For
+       End If
+       
+    Next ptnCode
+    
+    ThisWorkbook.Worksheets("登録").Shapes("ListBox_Pattern").DrawingObject.ListIndex = selectedIndex
+End Sub
