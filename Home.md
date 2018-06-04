@@ -13,7 +13,139 @@ div.form-inline
 form-groupにrowクラスを同様の機能が付与されます。なのでrowクラスを別途記述する必要はありません
 
 
-NVL( (SELECT MAX(CMD_COMMODITY_SEQ) FROM CSS_T_COMMODITY WHERE CMD_BUILDING_ID = ?) , 0) + 1 \n"
+	/**
+	 * 添付書類　検索
+	 * @param conn
+	 * @param form
+	 * @param request
+	 * @throws Exception
+	 */
+	public void getAppend( Connection conn, ISCP2903Form form, HttpServletRequest request ) throws Exception {
+		StringBuffer      sbSql          = new StringBuffer();
+		ArrayList<String> whereValue     = new ArrayList<String>();
+		CommonLogic       logic          = new CommonLogic();
+		TableObject       table          = new GeneralPurposeMst();
+		Vector<Object>    searchList     = new Vector<Object>();
+
+		String itemCd2 = "";
+		String itemCd3 = "";
+
+		Integer lostAge         = 0; // 喪失時年齢(X歳)
+		Integer retireAgeYears  = 0; // 退職日時点の年齢(X歳)
+		Integer retireAgeMonth  = 0; // 退職日時点の年齢(Yヵ月)
+
+		try{
+			if ( "1".equals(form.getPensionReceive()) ){
+				// 受給権あり
+
+				if (form.getApplyContent().equals("1")) {
+					// 申請内容　年金
+					itemCd2 = "1";	// 全て年金
+				}else if (form.getApplyContent().equals("2")) {
+					// 申請内容　一時金
+					itemCd2 = "3";	// 全て一時金
+				}else if (form.getApplyContent().equals("3")) {
+					// 申請内容　年金・一時金
+					itemCd2 = "2";	// 一部一時金
+				}
+// TODO 連合会移換以外の場合 itemCd2を設定
+				/*
+				if ( "1".equals(form.getLifePen1ReceiveWay()) && "1".equals(form.getLifePen2ReceiveWay()) && !"4".equals(form.getDisLifePenReceiveWay()) && "1".equals(form.getLimitPenReceiveWay()) ){
+					itemCd2 = "1";	// 全て年金
+				}else if ( "2".equals(form.getLifePen1ReceiveWay()) && "2".equals(form.getLifePen2ReceiveWay()) && "4".equals(form.getDisLifePenReceiveWay()) && "3".equals(form.getLimitPenReceiveWay()) ){
+					itemCd2 = "3";	// 全て一時金
+				}else{
+					itemCd2 = "2";	// 一部一時金
+				}
+				*/
+// TODO 条件変更
+				if ( !"3".equals(itemCd2) ){
+					// 「全て一時金」以外
+					retireAgeYears = Integer.parseInt( libStringUtil.Nvl(form.getRetireAgeYears(), "0") );
+					retireAgeMonth = Integer.parseInt( libStringUtil.Nvl(form.getRetireAgeMonth(), "0") );
+//					lostAge = ( retireAgeYears * 12 + retireAgeMonth - 8 ) / 12;	// ①X歳を月に換算、②Yヵ月と合算、③8ヵ月減算、④X歳に戻す
+					lostAge = ( retireAgeYears * 12 + retireAgeMonth + 4 ) / 12;	// ①X歳を月に換算、②Yヵ月と合算、③4ヵ月加算、④X歳に戻す
+					//
+					// 終身年金開始年齢チェック
+					if (itemCd3.equals("")){
+						if ( !form.getStartAgeLifePen().equals("")) {
+							// 終身年金開始年齢が指定されている場合
+							if ( Integer.parseInt( form.getStartAgeLifePen() ) <= lostAge ) {
+								// 終身年金開始年齢が退職時年齢+4ヶ月以下の場合
+								if ( form.getContactOverseasLife().equals("1") ) {
+									// 現住所の海外居住が選択されている場合
+									itemCd3 = "3";
+								}else{
+									// 現住所の海外居住が選択されていない場合
+									itemCd3 = "2";
+								}
+							}
+						}
+					}
+					// 有期年金開始年齢チェック
+					if (itemCd3.equals("")){
+						if ( !form.getStartAgeLimitPen().equals("")) {
+							// 有期年金開始年齢が指定されている場合
+							if ( Integer.parseInt( form.getStartAgeLimitPen() ) <= lostAge ) {
+								// 有期年金開始年齢が退職時年齢+4ヶ月以下の場合
+								if ( form.getContactOverseasLife().equals("1") ) {
+									// 現住所の海外居住が選択されている場合
+									itemCd3 = "3";
+								}else{
+									// 現住所の海外居住が選択されていない場合
+									itemCd3 = "2";
+								}
+							}
+						}
+					}
+					if (itemCd3.equals("")){
+						itemCd3 = "1";
+					}
+/*					if ( "".equals( form.getStartAgeLifePen() ) && lostAge >= Integer.parseInt( form.getStartAgeLimitPen() )
+					|| ( lostAge >= Integer.parseInt( form.getStartAgeLifePen() ) && "".equals( form.getStartAgeLimitPen() ) )
+					|| ( lostAge >= Integer.parseInt( form.getStartAgeLifePen() ) && lostAge >= Integer.parseInt( form.getStartAgeLimitPen() ) )
+					){
+						itemCd3 = "2";	// 退職日時点の年齢(Ｘ歳　Yヵ月)+4ヶ月≧選択年齢に達した場合
+
+						if ( "1".equals( form.getContactOverseasLife() ) ){
+							itemCd3 = "3";	// ご連絡先の海外居住にチェックがある場合
+						}
+					}else{
+						itemCd3 = "1";
+					}
+*/
+				}
+			}else{
+				// 受給権なし
+				itemCd2 = form.getWithdrawLumpsumRcvWay();	// 脱退一時金受給方法
+				itemCd3 = "";
+			}
+
+			// SELECT文作成
+			sbSql.append( ISCP29Sql.GET_CODE_2903 );
+			whereValue.add( "26" );
+			whereValue.add( form.getPensionReceive() );	// ITEM_CD_1	受給権あり・なし
+			whereValue.add( form.getPensionReceive() );	// ITEM_CD_1	受給権あり・なし
+			whereValue.add( itemCd2 );	// ITEM_CD_2	年金・一時金
+			whereValue.add( itemCd2 );	// ITEM_CD_2	年金・一時金
+			whereValue.add( itemCd3 );	// ITEM_CD_3	退職年齢・海外居住
+			whereValue.add( itemCd3 );	// ITEM_CD_3	退職年齢・海外居住
+			whereValue.add( "" );	// ITEM_CD_4
+			whereValue.add( "" );	// ITEM_CD_4
+			whereValue.add( "" );	// ITEM_CD_5
+			whereValue.add( "" );	// ITEM_CD_5
+
+			searchList = logic.executeSQL(conn, sbSql.toString(), whereValue, table);
+
+			// 1件以上存在する場合
+			if( searchList.size() != 0 ){
+				form.setAppendList( searchList );
+			}else{
+				form.setErrorFlg("1");
+			}
+		}catch( Exception e ){
+			throw e;
+		}
 <!DOCTYPE html>
 <html>
 <head>
