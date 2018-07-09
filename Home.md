@@ -19,3 +19,32 @@ createNewLines
 initZbnChange,doubleclick,search,update
 ActiveSheet.Unprotect
 ActiveSheet.protect
+
+'----------------------------------------------------------------------------------------------------
+' 英字変換マスタ存在チェック
+' CreateDate:2018/07/06
+' UpdateDate:
+'----------------------------------------------------------------------------------------------------
+Private Function isExistChangeZbn(ByVal zbn As String, ByVal prtgrp As String) As Boolean
+    Dim strSql As String
+    Dim rs As New ADODB.Recordset
+    
+    '英字変換マスタ存在チェックするSQL文作成
+    strSql = "SELECT COUNT(*) AS CNT FROM THM_RBNMA537 WHERE "
+
+    '図番
+    strSql = strSql & " ZBN = '" & zbn & "'"
+    
+    'パートグループ
+    strSql = strSql & " AND PRTGRP = '" & prtgrp & "'"
+         
+    '英字変換マスタデータ件数取得
+    Set rs = GetRecBySql(strSql)
+    
+    '該当データが存在する場合
+    If rs.Fields("CNT") > 0 Then
+        isExistChangeZbn = True
+    Else
+        isExistChangeZbn = False
+    End If
+End Function
