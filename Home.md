@@ -15,3 +15,7 @@ form-groupにrowクラスを同様の機能が付与されます。なのでrow�
 createNewLines
         Cells(i, COL_行).Locked = True
         Cells(i, COL_図面番号).Locked = False
+
+initZbnChange,doubleclick,search,update
+ActiveSheet.Unprotect
+ActiveSheet.protect
