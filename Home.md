@@ -11,7 +11,7 @@ div.form-inline
 对所有子元素的form-control其影响排成一行
 
 form-groupにrowクラスを同様の機能が付与されます。なのでrowクラスを別途記述する必要はありません
-
+全シート全選択、locked check のゾグ
 createNewLines
         Cells(i, COL_行).Locked = True
         Cells(i, COL_図面番号).Locked = False
