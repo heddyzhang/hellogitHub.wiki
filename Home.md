@@ -66,3 +66,17 @@ https://blog.csdn.net/wangshuang1631/article/details/53158304 iso8859
 
 		var backUrl = "<%= request.getContextPath() %>/Demo1"
 				+ "?srchBikou="+ strbikou;
+
+
+    	     var strbikou = "<%= "ああああ" %>";
+
+    	     strbikou = encodeURIComponent(encodeURIComponent(strbikou));//二次编码
+
+
+
+		var backUrl = "<%= request.getContextPath() %>/Demo1"+ "?srchBikou="+ strbikou;
+
+		alert(backUrl);
+
+
+var backUrl = "<%= request.getContextPath() %>/Demo1"+ "?srchBikou="+ encodeURIComponent(encodeURIComponent("<%= "あ" %>"));
