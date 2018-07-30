@@ -12,8 +12,8 @@ div.form-inline
 
 form-groupにrowクラスを同様の機能が付与されます。なのでrowクラスを別途記述する必要はありません
 libStringUtil.java　decodeVal　decodeValUrl
-https://blog.csdn.net/cctcc/article/details/45012239
-https://weblabo.oscasierra.net/java-urlencode/
+https://blog.csdn.net/cctcc/article/details/45012239 server.xml 加
+https://weblabo.oscasierra.net/java-urlencode/ java.net.URLEncoder / URLDecoder を利用する例
 
  String item = request.getParameterValues("param"); // HÃ©lÃ¨ne
   item = URLEncoder.encode( model.getNameItem(), "ISO-8859-1" ); // H%C3%A9l%C3%A8ne
