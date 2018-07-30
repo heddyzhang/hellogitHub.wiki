@@ -47,12 +47,6 @@ https://blog.csdn.net/wangshuang1631/article/details/53158304 iso8859
 
 		str = new String(str.getBytes("ISO-8859-1"), "UTF-8");
 		System.out.println(str);
-//		PrintWriter out = response.getWriter();
-//		out.println("<html>");
-//		out.println("<body>");
-//		out.println("<h1>Hello Servlet Get</h1>");
-//		out.println("</body>");
-//		out.println("</html>");
 
 		response.sendRedirect("./redirect.jsp");
 
