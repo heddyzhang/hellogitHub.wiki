@@ -15,3 +15,7 @@ libStringUtil.java　decodeVal　decodeValUrl
 https://blog.csdn.net/cctcc/article/details/45012239
 https://weblabo.oscasierra.net/java-urlencode/
 
+ String item = request.getParameterValues("param"); // HÃ©lÃ¨ne
+  item = URLEncoder.encode( model.getNameItem(), "ISO-8859-1" ); // H%C3%A9l%C3%A8ne
+  item = URLDecoder.decode( item, "UTF-8" ); // and finally : Hélène
+
