@@ -16,6 +16,8 @@ https://blog.csdn.net/cctcc/article/details/45012239 server.xml 加
 https://weblabo.oscasierra.net/java-urlencode/ java.net.URLEncoder / URLDecoder を利用する例
 http://xiewenbo.iteye.com/blog/1295749 encodeURIComponent编码2次
 https://segmentfault.com/q/1010000014999881 二次编码
+https://blog.csdn.net/lewky_liu/article/details/79353334 java笔记-如何判断字符串的编码
+https://blog.csdn.net/wangshuang1631/article/details/53158304 iso8859
 
  String item = request.getParameterValues("param"); // HÃ©lÃ¨ne
   item = URLEncoder.encode( model.getNameItem(), "ISO-8859-1" ); // H%C3%A9l%C3%A8ne
