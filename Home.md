@@ -23,3 +23,46 @@ https://blog.csdn.net/wangshuang1631/article/details/53158304 iso8859
   item = URLEncoder.encode( model.getNameItem(), "ISO-8859-1" ); // H%C3%A9l%C3%A8ne
   item = URLDecoder.decode( item, "UTF-8" ); // and finally : Hélène
 
+		String str = toHTMLTXTString(request.getParameter("srchBikou"));
+		//str = URLEncoder.encode(str, "UTF-8");
+		String decodedResult = URLDecoder.decode(str, "UTF-8");
+		System.out.println(decodedResult);
+		String encode = "ISO-8859-1";
+		try {
+		    if (str.equals(new String(str.getBytes(encode), encode))) {
+		        System.out.println(encode);
+		    }
+		} catch (final UnsupportedEncodingException e) {
+		    e.printStackTrace();
+		}
+
+		encode = "UTF-8";
+		try {
+		    if (str.equals(new String(str.getBytes(encode), encode))) {
+		        System.out.println(encode);
+		    }
+		} catch (final UnsupportedEncodingException e) {
+		    e.printStackTrace();
+		}
+
+		str = new String(str.getBytes("ISO-8859-1"), "UTF-8");
+		System.out.println(str);
+//		PrintWriter out = response.getWriter();
+//		out.println("<html>");
+//		out.println("<body>");
+//		out.println("<h1>Hello Servlet Get</h1>");
+//		out.println("</body>");
+//		out.println("</html>");
+
+		response.sendRedirect("./redirect.jsp");
+
+
+    		// 戻り先URL設定
+    	     var name = "あ";
+
+    	    var name = encodeURIComponent(encodeURIComponent(name));//二次编码
+
+    	    <%= String strbikou = encodeURIComponent(encodeURIComponent("ああ"))；%>;
+
+		var backUrl = "<%= request.getContextPath() %>/Demo1"
+				+ "?srchBikou="+ strbikou;
