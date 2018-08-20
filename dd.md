@@ -24,3 +24,14 @@ https://stackoverflow.com/questions/24736427/how-to-get-date-from-a-resultset
 		return date;
 
 	}
+
+	public static String getLastYM() {
+		Calendar cal = Calendar.getInstance();
+		// 月計算
+		cal.add(Calendar.MONTH, -1);
+
+		Date lastMonthDate = cal.getTime();
+		SimpleDateFormat sdf = new SimpleDateFormat("yyyyMM");
+
+		return sdf.format(lastMonthDate);
+	}
