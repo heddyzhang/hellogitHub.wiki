@@ -53,3 +53,11 @@ private static java.sql.Date getCurrentSqlDate() {
 			}
 	    }
 
+List<String> myList = new ArrayList<String>();
+myList.add("Apple");
+myList.add("Banana");
+myList.add("Orange");
+Object[] myArray = myList.toArray();
+for (Object myObject : myArray) {
+   System.out.println(myObject);
+}
